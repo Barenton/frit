@@ -30,11 +30,15 @@ export type Results = { [number]: any, n: number }
 type Channel = { Server: ServerRemote, Client: ClientRemote }
 type Waiter = { Scope: string, Unreliable: boolean, Found: (remote: any) -> () }
 
-local player = (table.freeze({ Name = "Player1", UserId = 1 }) :: any) :: Player
+-- Left open, so that a test can add what the code under test reads from a player.
+local player = ({ Name = "Player1", UserId = 1 } :: any) :: Player
 
 local nowSeconds = 0
 local timers: { Timer } = {}
-local deliveries: { () -> () } = {}
+-- What is on its way to the other side: packets, and notices that a scope appeared or
+-- went away.
+local packets: { () -> () } = {}
+local notices: { () -> () } = {}
 local inGame = true
 
 -- What the server opened, and whether clients can see it yet.
@@ -111,7 +115,7 @@ local function newChannel(): Channel
 			error("the test build has one player, `Memory.Player`", 2)
 		end
 		local sent = copy(packet)
-		table.insert(deliveries, function()
+		table.insert(packets, function()
 			if arrives() then
 				if references == nil then
 					fireClientEvent(sent)
@@ -126,7 +130,7 @@ local function newChannel(): Channel
 	end
 	function client.FireServer(_self: ClientRemote, packet: buffer, references: any)
 		local sent = copy(packet)
-		table.insert(deliveries, function()
+		table.insert(packets, function()
 			if arrives() then
 				if references == nil then
 					fireServerEvent(player, sent)
@@ -181,7 +185,7 @@ local function publish(scope: Scope)
 	end
 	published = true
 	-- The client learns of the scope a moment later, as it would by replication.
-	table.insert(deliveries, function()
+	table.insert(notices, function()
 		for _, waiter in table.clone(waiters) do
 			local index = table.find(waiters, waiter)
 			if index and visible(waiter.Scope) then
@@ -200,7 +204,7 @@ local function closeScope(scope: Scope)
 	published = false
 	reliable = nil
 	unreliable = nil
-	table.insert(deliveries, function()
+	table.insert(notices, function()
 		local lost = onLost
 		if lost and clientScope == scope then
 			lost()
@@ -289,11 +293,21 @@ local function nextDue(): Timer?
 	return due
 end
 
+-- Delivers what was waiting when it was called, and not what that sets off.
+local function deliver(waiting: { () -> () }): number
+	local count = #waiting
+	for _ = 1, count do
+		local arrive = table.remove(waiting, 1) :: () -> ()
+		arrive()
+	end
+	return count
+end
+
 -- One frame: moves the clock on by `seconds`, runs the timers that are due, lets both
--- sides flush, and delivers what was waiting. Returns how many packets and notices that
--- was. What the frame's listeners send in answer waits for the next one.
-local function step(seconds: number?): number
-	nowSeconds += seconds or 0
+-- sides flush, and delivers what was waiting. Returns how many packets that was, and how
+-- many notices. What the frame's listeners send in answer waits for the next one.
+local function frame(seconds: number): (number, number)
+	nowSeconds += seconds
 	local due = nextDue()
 	while due do
 		cancel(due)
@@ -301,21 +315,22 @@ local function step(seconds: number?): number
 		resume(coroutine.create(due.Callback), table.unpack(arguments, 1, arguments.n))
 		due = nextDue()
 	end
-	fireServerHeartbeat(seconds or 0)
-	fireClientHeartbeat(seconds or 0)
-	local count = #deliveries
-	for _ = 1, count do
-		local deliver = table.remove(deliveries, 1) :: () -> ()
-		deliver()
-	end
-	return count
+	fireServerHeartbeat(seconds)
+	fireClientHeartbeat(seconds)
+	local noticed = deliver(notices)
+	return deliver(packets), noticed
 end
 
--- Runs frames without moving the clock until one passes with nothing to deliver.
+local function step(seconds: number?): number
+	return (frame(seconds or 0))
+end
+
+-- Runs frames without moving the clock until one passes with nothing to deliver. A side
+-- only hands over what it queued at its next frame, so an empty queue is not the end.
 local function settle()
 	repeat
-		local busy = step() > 0 or nextDue() ~= nil
-	until not busy
+		local delivered, noticed = frame(0)
+	until delivered == 0 and noticed == 0 and nextDue() == nil
 end
 
 -- Calls a function that may yield, such as `StartAsync` or `CallAsync`, and returns a

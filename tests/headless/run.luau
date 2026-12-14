@@ -56,6 +56,12 @@ expect(#bought, 0, "a message waits for the frame")
 Memory.Settle()
 expect(#bought, 1, "messages the server got")
 expect(bought[1][1], player, "who sent it")
+-- A test can give the player what a listener reads from one.
+local extended = player :: any
+extended.GetAttribute = function(_self: Player, name: string): string
+	return name
+end
+expect(bought[1][1]:GetAttribute("Team"), "Team", "a member a test added")
 expect(bought[1][2], 7, "its first argument")
 expect(bought[1][3], 3, "its second argument")
 expect(pcall(Client.Shop.Buy.Fire :: any, 7, 11), false, "a value out of range")

@@ -58,9 +58,9 @@ these in its place.
 
 | Member | Does |
 | --- | --- |
-| `Memory.Player` | The one player. The server sees it as already in the game. |
-| `Memory.Step(seconds: number?): number` | Runs one frame: moves the clock on by `seconds`, runs the timers that came due, lets both sides flush, and delivers the packets that were waiting. Returns how many it delivered. What listeners send in answer waits for the next frame. |
-| `Memory.Settle()` | Runs frames without moving the clock until one delivers nothing. |
+| `Memory.Player` | The one player. The server sees it as already in the game. It is a table with `Name` and `UserId`, and a test can add what its code reads from a player, such as a `GetAttribute` function. |
+| `Memory.Step(seconds: number?): number` | Runs one frame: moves the clock on by `seconds`, runs the timers that came due, lets both sides flush, and delivers the packets that were waiting. Returns how many packets it delivered. What listeners send in answer waits for the next frame. |
+| `Memory.Settle()` | Runs frames without moving the clock until one passes with nothing to deliver. |
 | `Memory.Spawn(callback, ...): Results` | Calls a function that may yield, such as `StartAsync` or `CallAsync`. The table it returns holds what the function returned once it has, and `n` is 0 until then. |
 | `Memory.Leave()` | Takes the player out of the game, as the server sees a disconnect. |
 | `Memory.Clock(): number` | The clock, in seconds. It starts at 0. |
@@ -74,6 +74,9 @@ test of a timeout takes no real time.
 - One server, one client and one player. A test of `FireList` or
   `Network.Except` against several players needs Studio.
 - An unreliable packet always arrives, and in order.
+- The two sides share one copy of the shared modules, where a game has one on
+  each machine. What both sides report with `warn` therefore comes out
+  together.
 - The runtime has to provide `warn`, which Lune does. Roblox's datatypes are
   not defined outside Roblox, so a message that carries a `Vector3`, a
   `CFrame`, a `Color3` or another of them cannot be sent, and neither can
