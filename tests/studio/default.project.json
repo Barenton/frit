@@ -1,0 +1,64 @@
+{
+	"name": "frit-studio-tests",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"Shared": {
+				"$path": "../fixtures/game/src/shared"
+			},
+			"Edge Shared": {
+				"$path": "../fixtures/edge/src/shared"
+			},
+			"ScaleShared": {
+				"$path": "../fixtures/scale/src/shared"
+			},
+			"DomainsShared": {
+				"$path": "../fixtures/domains/src/shared"
+			},
+			"Tests": {
+				"$path": "src/shared"
+			}
+		},
+		"ServerScriptService": {
+			"Server": {
+				"$path": "../fixtures/game/src/server"
+			},
+			"EdgeServer": {
+				"$path": "../fixtures/edge/src/server"
+			},
+			"ScaleServer": {
+				"$path": "../fixtures/scale/src/server"
+			},
+			"DomainsServer": {
+				"$path": "../fixtures/domains/src/server"
+			},
+			"Tests": {
+				"$path": "src/server"
+			}
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"Client": {
+					"$path": "../fixtures/game/src/client"
+				},
+				"EdgeClient": {
+					"$path": "../fixtures/edge/src/client"
+				},
+				"ScaleClient": {
+					"$path": "../fixtures/scale/src/client"
+				},
+				"DomainsClient": {
+					"$path": "../fixtures/domains/src/client"
+				},
+				"Tests": {
+					"$path": "src/client"
+				}
+			}
+		},
+		"Players": {
+			"$properties": {
+				"CharacterAutoLoads": false
+			}
+		}
+	}
+}
