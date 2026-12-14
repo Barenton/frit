@@ -161,6 +161,8 @@ pub enum Type {
     Vector3,
     Color3,
     CFrame,
+    BrickColor,
+    DateTime,
     Array {
         element: Box<Type>,
         length: ArrayLength,

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 /// Words a generated local cannot be called: Luau's keywords, and the globals generated
 /// code refers to.
-const RESERVED: [&str; 44] = [
+const RESERVED: [&str; 46] = [
     "and",
     "break",
     "do",
@@ -47,6 +47,8 @@ const RESERVED: [&str; 44] = [
     "Vector3",
     "Color3",
     "CFrame",
+    "BrickColor",
+    "DateTime",
     "Player",
     "select",
     "tostring",

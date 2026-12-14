@@ -130,6 +130,8 @@ impl Writer<'_> {
             Type::Vector3 => "Vector3".to_owned(),
             Type::Color3 => "Color3".to_owned(),
             Type::CFrame => "CFrame".to_owned(),
+            Type::BrickColor => "BrickColor".to_owned(),
+            Type::DateTime => "DateTime".to_owned(),
             Type::Array { element, length } => match length {
                 ArrayLength::Fixed(count) => format!("{}[{count}]", self.ty(element)),
                 ArrayLength::Range(min, max) => format!("{}[{min}..{max}]", self.ty(element)),

@@ -224,6 +224,8 @@ pub fn type_text(schema: &Schema, ty: &Type) -> String {
         Type::Vector3 => "Vector3".to_owned(),
         Type::Color3 => "Color3".to_owned(),
         Type::CFrame => "CFrame".to_owned(),
+        Type::BrickColor => "BrickColor".to_owned(),
+        Type::DateTime => "DateTime".to_owned(),
         Type::Array { element, length } => match length {
             ArrayLength::Fixed(count) => format!("{}[{count}]", type_text(schema, element)),
             ArrayLength::Range(min, max) => format!("{}[{min}..{max}]", type_text(schema, element)),

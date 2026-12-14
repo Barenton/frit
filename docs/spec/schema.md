@@ -39,7 +39,7 @@ identifier. Numbers have no leading zeros, and an integer that does not fit in
 
 `import`, `namespace`, `struct`, `enum`, `union`, `type`, `event` and `request`
 are reserved and cannot be used as names. `map`, `set` and `Instance` are
-reserved for future types. The built-in type names, from `bool` to `CFrame`,
+reserved for future types. The built-in type names, from `bool` to `DateTime`,
 cannot be given to a declaration. Property names such as `from` and `data`, and the
 words `client`, `server`, `reliable` and `unreliable`, have their meaning only
 inside a message body and are otherwise ordinary identifiers.
@@ -75,7 +75,8 @@ tuple       = "(" [ fields ] ")" ;
 type        = base { "?" | "[" length "]" } ;
 base        = builtin [ "(" constraint ")" ] | identifier [ "." identifier ] ;
 builtin     = "bool" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "f32" | "f64"
-            | "string" | "bytes" | "Vector2" | "Vector3" | "Color3" | "CFrame" ;
+            | "string" | "bytes" | "Vector2" | "Vector3" | "Color3" | "CFrame"
+            | "BrickColor" | "DateTime" ;
 constraint  = number | [ number ] ".." [ number ] ;
 length      = integer | [ integer ] ".." integer ;
 number      = integer | decimal ;
@@ -347,6 +348,8 @@ nothing to the wire and can be used wherever its target can.
 | `Vector3` | `Vector3` | components stored as `f32` |
 | `Color3` | `Color3` | 8 bits per channel, each component must be within 0 to 1 |
 | `CFrame` | `CFrame` | position and rotation stored as six `f32` |
+| `BrickColor` | `BrickColor` | stored as its number |
+| `DateTime` | `DateTime` | stored as milliseconds since the Unix epoch |
 
 `Color3` is lossy. Each channel is rounded to the nearest of 256 steps, so a
 decoded channel can differ from the original by about 0.002.

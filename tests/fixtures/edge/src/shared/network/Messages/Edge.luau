@@ -524,4 +524,39 @@ function Messages.DecodeSparseBack(
 	return offset, first, middle, last
 end
 
+function Messages.EncodeStamped(
+	b: buffer,
+	offset: number,
+	paint: BrickColor,
+	moment: DateTime
+): number
+	if typeof(paint) ~= "BrickColor" then
+		wire.Invalid("Edge.Stamped paint", "a BrickColor", paint)
+	end
+	buffer.writeu16(b, offset, paint.Number)
+	if typeof(moment) ~= "DateTime" then
+		wire.Invalid("Edge.Stamped moment", "a DateTime", moment)
+	end
+	buffer.writef64(b, offset + 2, moment.UnixTimestampMillis)
+	return offset + 10
+end
+
+function Messages.DecodeStamped(
+	b: buffer,
+	offset: number,
+	_limit: number
+): (number, BrickColor, DateTime)
+	local number = buffer.readu16(b, offset)
+	local paint = BrickColor.new(number)
+	if paint.Number ~= number then
+		wire.Fail()
+	end
+	local millis = buffer.readf64(b, offset + 2)
+	if not (millis >= -17987443200000 and millis <= 253402300799999) or millis % 1 ~= 0 then
+		wire.Fail()
+	end
+	local moment = DateTime.fromUnixTimestampMillis(millis)
+	return offset + 10, paint, moment
+end
+
 return table.freeze(Messages)

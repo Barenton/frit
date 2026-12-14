@@ -177,6 +177,8 @@ compiler produced.
 | `Vector3` | 12 | `x:f32  y:f32  z:f32` |
 | `Color3` | 3 | `r:u8  g:u8  b:u8`, each `floor(component × 255 + 0.5)`. A channel decodes as its byte divided by 255. |
 | `CFrame` | 24 | Position as `x:f32 y:f32 z:f32`, then rotation as an axis-angle vector `rx:f32 ry:f32 rz:f32` |
+| `BrickColor` | 2 | `BrickColor.Number` as `u16`. A number that names no color is malformed. |
+| `DateTime` | 8 | `DateTime.UnixTimestampMillis` as `f64`. A value that is not a whole number from -17,987,443,200,000 to 253,402,300,799,999, the years 1400 to 9999, is malformed. |
 
 An alias is encoded as its target.
 
@@ -271,7 +273,7 @@ rule:
 
 | Value | Cost |
 | --- | --- |
-| Any scalar, enum, `string`, `bytes`, `Vector2`, `Vector3`, `Color3` or `CFrame` | 1 |
+| Any scalar, enum, `string`, `bytes` or Roblox type | 1 |
 | Optional | 1, plus the cost of the value when present |
 | Struct | 1, plus the cost of each field |
 | Union | 1, plus the cost of each field of the variant in use |

@@ -15,6 +15,8 @@ export type Everything = {
 	plane: Vector2,
 	tint: Color3,
 	frame: CFrame,
+	paint: BrickColor,
+	moment: DateTime,
 	mode: Mode,
 	inner: Inner,
 	shape: Shape,

@@ -51,6 +51,8 @@ local function same(actual: any, expected: any, what: string)
 		end
 	elseif kind == "Color3" then
 		equal(colorBytes(actual), colorBytes(expected), what)
+	elseif kind == "DateTime" then
+		equal(actual.UnixTimestampMillis, expected.UnixTimestampMillis, what)
 	elseif kind == "CFrame" then
 		for _, axis in { "X", "Y", "Z" } do
 			local got, wanted = actual.Position[axis], expected.Position[axis]

@@ -254,6 +254,8 @@ impl<'a> Writer<'a, '_> {
             | Type::Bytes { .. }
             | Type::Vector2
             | Type::Vector3
+            | Type::BrickColor
+            | Type::DateTime
             | Type::Array { .. }
             | Type::Optional(_) => true,
             Type::Int { .. }

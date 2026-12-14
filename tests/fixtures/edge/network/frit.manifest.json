@@ -2,7 +2,7 @@
   "version": 1,
   "compiler": "0.1.0",
   "wire_version": 2,
-  "fingerprint": "dd8f70208986dd9819f8d5200541e5d5",
+  "fingerprint": "37bdb8f3ce896bc6f61a2454945c8411",
   "entry": "network/main.frit",
   "lockfile": "network/frit.lock",
   "sources": [
@@ -144,6 +144,14 @@
         {
           "name": "frame",
           "type": "CFrame"
+        },
+        {
+          "name": "paint",
+          "type": "BrickColor"
+        },
+        {
+          "name": "moment",
+          "type": "DateTime"
         },
         {
           "name": "mode",
@@ -401,12 +409,12 @@
         }
       ],
       "payload_bytes": {
-        "min": 108,
-        "max": 2159
+        "min": 118,
+        "max": 2169
       },
       "decode_cost": {
-        "min": 38,
-        "max": 365
+        "min": 40,
+        "max": 367
       },
       "rate": null
     },
@@ -597,12 +605,12 @@
         }
       ],
       "payload_bytes": {
-        "min": 108,
-        "max": 2159
+        "min": 118,
+        "max": 2169
       },
       "decode_cost": {
-        "min": 38,
-        "max": 365
+        "min": 40,
+        "max": 367
       },
       "rate": null
     },
@@ -1262,6 +1270,34 @@
         "min": 2,
         "max": 3
       }
+    },
+    {
+      "id": 48,
+      "kind": "event",
+      "name": "Edge.Stamped",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "paint",
+          "type": "BrickColor"
+        },
+        {
+          "name": "moment",
+          "type": "DateTime"
+        }
+      ],
+      "payload_bytes": {
+        "min": 10,
+        "max": 10
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": null
     }
   ],
   "outputs": [

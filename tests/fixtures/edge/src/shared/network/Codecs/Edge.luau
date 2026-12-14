@@ -288,8 +288,18 @@ function Codec.WriteEverything(b: buffer, offset: number, value: EdgeTypes.Every
 	buffer.writeu8(b, offset + 22, math.floor(tint.B * 255 + 0.5))
 	local frame = value.frame
 	wire.WriteCFrame(b, offset + 23, "Edge.Everything.frame", frame)
+	local paint = value.paint
+	if typeof(paint) ~= "BrickColor" then
+		wire.Invalid("Edge.Everything.paint", "a BrickColor", paint)
+	end
+	buffer.writeu16(b, offset + 47, paint.Number)
+	local moment = value.moment
+	if typeof(moment) ~= "DateTime" then
+		wire.Invalid("Edge.Everything.moment", "a DateTime", moment)
+	end
+	buffer.writef64(b, offset + 49, moment.UnixTimestampMillis)
 	local mode: EdgeTypes.Mode = value.mode
-	offset = Codec.WriteMode(b, offset + 47, mode)
+	offset = Codec.WriteMode(b, offset + 57, mode)
 	local inner: EdgeTypes.Inner = value.inner
 	offset = Codec.WriteInner(b, offset, inner)
 	local shape: EdgeTypes.Shape = value.shape
@@ -404,7 +414,7 @@ function Codec.ReadEverything(
 	offset: number,
 	limit: number
 ): (EdgeTypes.Everything, number)
-	if offset + 108 > limit then
+	if offset + 118 > limit then
 		wire.Fail()
 	end
 	local byte = buffer.readu8(b, offset)
@@ -436,7 +446,7 @@ function Codec.ReadEverything(
 		wire.Fail()
 	end
 	offset += 30 + length
-	if offset + 77 > limit then
+	if offset + 87 > limit then
 		wire.Fail()
 	end
 	local length2 = buffer.readu16(b, offset)
@@ -446,7 +456,7 @@ function Codec.ReadEverything(
 	local blob = buffer.create(length2)
 	buffer.copy(blob, 0, b, offset + 2, length2)
 	offset += 2 + length2
-	if offset + 75 > limit then
+	if offset + 85 > limit then
 		wire.Fail()
 	end
 	local x = buffer.readf32(b, offset)
@@ -468,8 +478,18 @@ function Codec.ReadEverything(
 		buffer.readu8(b, offset + 22)
 	)
 	local frame = wire.ReadCFrame(b, offset + 23)
+	local number = buffer.readu16(b, offset + 47)
+	local paint = BrickColor.new(number)
+	if paint.Number ~= number then
+		wire.Fail()
+	end
+	local millis = buffer.readf64(b, offset + 49)
+	if not (millis >= -17987443200000 and millis <= 253402300799999) or millis % 1 ~= 0 then
+		wire.Fail()
+	end
+	local moment = DateTime.fromUnixTimestampMillis(millis)
 	local mode: EdgeTypes.Mode
-	mode, offset = Codec.ReadMode(b, offset + 47, limit)
+	mode, offset = Codec.ReadMode(b, offset + 57, limit)
 	local inner: EdgeTypes.Inner
 	inner, offset = Codec.ReadInner(b, offset, limit)
 	local shape: EdgeTypes.Shape
@@ -609,6 +629,8 @@ function Codec.ReadEverything(
 		plane = plane,
 		tint = tint,
 		frame = frame,
+		paint = paint,
+		moment = moment,
 		mode = mode,
 		inner = inner,
 		shape = shape,

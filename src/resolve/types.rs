@@ -20,6 +20,8 @@ pub(super) enum Builtin {
     Vector3,
     Color3,
     CFrame,
+    BrickColor,
+    DateTime,
 }
 
 pub(super) fn builtin(name: &str) -> Option<Builtin> {
@@ -39,6 +41,8 @@ pub(super) fn builtin(name: &str) -> Option<Builtin> {
         "Vector3" => Builtin::Vector3,
         "Color3" => Builtin::Color3,
         "CFrame" => Builtin::CFrame,
+        "BrickColor" => Builtin::BrickColor,
+        "DateTime" => Builtin::DateTime,
         _ => return None,
     })
 }
@@ -410,7 +414,9 @@ impl<'a> Resolver<'a> {
             | Builtin::Vector2
             | Builtin::Vector3
             | Builtin::Color3
-            | Builtin::CFrame => {
+            | Builtin::CFrame
+            | Builtin::BrickColor
+            | Builtin::DateTime => {
                 if let Some(constraint) = constraint {
                     self.error(
                         Code::InvalidConstraint,
@@ -425,6 +431,8 @@ impl<'a> Resolver<'a> {
                     Builtin::Vector2 => Type::Vector2,
                     Builtin::Vector3 => Type::Vector3,
                     Builtin::Color3 => Type::Color3,
+                    Builtin::BrickColor => Type::BrickColor,
+                    Builtin::DateTime => Type::DateTime,
                     _ => Type::CFrame,
                 })
             }

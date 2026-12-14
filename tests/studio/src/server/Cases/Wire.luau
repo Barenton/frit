@@ -62,6 +62,10 @@ local BAD_FIELDS: { Mutation } = {
 	{ "tint", Color3.new(OVER_BRIGHT, 0, 0), "Edge.Everything.tint" },
 	{ "frame", CFrame.new(0 / 0, 0, 0), "Edge.Everything.frame" },
 	{ "frame", Vector3.zero, "Edge.Everything.frame" },
+	{ "paint", Color3.new(1, 0, 0), "Edge.Everything.paint" },
+	{ "paint", 21, "Edge.Everything.paint" },
+	{ "moment", 0, "Edge.Everything.moment" },
+	{ "moment", os.time(), "Edge.Everything.moment" },
 	{ "mode", "Maybe", "Edge.Mode" },
 	{ "mode", 1, "Edge.Mode" },
 	{ "inner", 5, "Edge.Inner" },
@@ -315,7 +319,47 @@ local function rotations()
 	Check.Equal(problem, Wire.Malformed, "the failure")
 end
 
+local function stamps()
+	local decode = EdgeMessages.DecodeStamped :: any
+	local function encoded(paint: BrickColor, moment: DateTime): string
+		return bytes(EdgeMessages.EncodeStamped(SCRATCH, FRAME_HEADER, paint, moment))
+	end
+	Check.Equal(
+		encoded(BrickColor.new("Bright red"), DateTime.fromUnixTimestampMillis(1)),
+		"15 00 00 00 00 00 00 00 f0 3f",
+		"a BrickColor and a DateTime"
+	)
+	local finish, paint, moment = decode(SCRATCH, FRAME_HEADER, FRAME_HEADER + 10)
+	Check.Equal(finish, FRAME_HEADER + 10, "where the payload ends")
+	Check.Equal(paint, BrickColor.new("Bright red"), "the color")
+	Check.Equal(moment.UnixTimestampMillis, 1, "the time")
+
+	-- The ends of what a DateTime holds: the years 1400 and 9999.
+	for _, millis in { -17987443200000, 253402300799999 } do
+		encoded(BrickColor.new("White"), DateTime.fromUnixTimestampMillis(millis))
+		local _, _, limit = decode(SCRATCH, FRAME_HEADER, FRAME_HEADER + 10)
+		Check.Equal(limit.UnixTimestampMillis, millis, "a time at the end of the range")
+	end
+
+	local function refused(what: string, write: () -> ())
+		encoded(BrickColor.new("White"), DateTime.fromUnixTimestampMillis(0))
+		write()
+		local ok, problem = pcall(decode, SCRATCH, FRAME_HEADER, FRAME_HEADER + 10)
+		Check.Equal(ok, false, what)
+		Check.Equal(problem, Wire.Malformed, `{what}, the failure`)
+	end
+	refused("a number that names no color", function()
+		buffer.writeu16(SCRATCH, FRAME_HEADER, 65535)
+	end)
+	for _, millis in { 0 / 0, math.huge, 0.5, -17987443200001, 253402300800000 } do
+		refused(`a time of {millis} milliseconds`, function()
+			buffer.writef64(SCRATCH, FRAME_HEADER + 2, millis)
+		end)
+	end
+end
+
 return function()
+	Harness.Case("a BrickColor and a DateTime are written whole and checked when read", stamps)
 	Harness.Case("the codecs write the bytes the wire format describes", vectors)
 	Harness.Case("every type survives encoding and decoding", roundTrips)
 	Harness.Case("a frame cut short anywhere is malformed", truncation)

@@ -4,6 +4,10 @@ use super::{beyond_minimum, Body};
 use crate::layout::prefix_size;
 use crate::model::{ArrayLength, Type};
 
+/// The first and last milliseconds a `DateTime` holds: the years 1400 to 9999.
+const DATE_TIME_MIN: i64 = -17_987_443_200_000;
+const DATE_TIME_MAX: i64 = 253_402_300_799_999;
+
 impl Body<'_, '_> {
     /// Reads a value into a new local named after `hint` and returns the local's name.
     /// `ahead` is the least number of bytes this value and what follows it in the same run
@@ -101,6 +105,38 @@ impl Body<'_, '_> {
                 self.code
                     .call(&format!("local {name} = "), "Color3.fromRGB", &channels);
                 self.advance(3);
+                name
+            }
+            Type::BrickColor => {
+                self.ensure(2, ahead);
+                let number = self.names.fresh("number");
+                let at = self.at();
+                self.code
+                    .call(&format!("local {number} = "), "buffer.readu16", &[&b, &at]);
+                let name = self.names.fresh(hint);
+                self.code
+                    .line(&format!("local {name} = BrickColor.new({number})"));
+                // A number that names no color gives the default color, which has another.
+                self.fail_if(&[format!("{name}.Number ~= {number}")]);
+                self.advance(2);
+                name
+            }
+            Type::DateTime => {
+                self.ensure(8, ahead);
+                let millis = self.names.fresh("millis");
+                let at = self.at();
+                self.code
+                    .call(&format!("local {millis} = "), "buffer.readf64", &[&b, &at]);
+                // Written this way round so that NaN fails it.
+                self.fail_if(&[
+                    format!("not ({millis} >= {DATE_TIME_MIN} and {millis} <= {DATE_TIME_MAX})"),
+                    format!("{millis} % 1 ~= 0"),
+                ]);
+                self.advance(8);
+                let name = self.names.fresh(hint);
+                self.code.line(&format!(
+                    "local {name} = DateTime.fromUnixTimestampMillis({millis})"
+                ));
                 name
             }
             Type::CFrame => {

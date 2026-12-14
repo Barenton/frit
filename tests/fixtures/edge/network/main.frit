@@ -37,6 +37,8 @@ struct Everything {
     plane: Vector2,
     tint: Color3,
     frame: CFrame,
+    paint: BrickColor,
+    moment: DateTime,
     mode: Mode,
     inner: Inner,
     shape: Shape,
@@ -59,6 +61,11 @@ event Send {
 event Echo {
     from: server,
     data: (everything: Everything),
+}
+
+event Stamped {
+    from: client,
+    data: (paint: BrickColor, moment: DateTime),
 }
 
 event Nothing {

@@ -35,8 +35,21 @@ const WORDS: [&str; 12] = [
     "aLongerFieldName",
 ];
 
-const PLAIN: [&str; 13] = [
-    "bool", "u8", "i8", "u16", "i16", "u32", "i32", "f32", "f64", "Vector2", "Vector3", "Color3",
+const PLAIN: [&str; 15] = [
+    "bool",
+    "u8",
+    "i8",
+    "u16",
+    "i16",
+    "u32",
+    "i32",
+    "f32",
+    "f64",
+    "Vector2",
+    "Vector3",
+    "Color3",
+    "BrickColor",
+    "DateTime",
     "CFrame",
 ];
 

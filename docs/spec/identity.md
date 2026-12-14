@@ -195,7 +195,7 @@ Type expressions are written without spaces:
 | Struct | `{name:T,name:T}` |
 | Enum | `enum(A,B,C)` |
 | Union | `union(A{name:T},B)` |
-| Roblox types | `Vector2`, `Vector3`, `Color3`, `CFrame` |
+| Roblox types | `Vector2`, `Vector3`, `Color3`, `CFrame`, `BrickColor`, `DateTime` |
 
 A message line is `message`, the ID, the fully qualified name, the sender, the
 delivery mode and the argument tuple, separated by single spaces. A request's

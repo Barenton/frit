@@ -105,6 +105,33 @@ impl Body<'_, '_> {
                     .call("", &write, &[&b, &at, &luau::string(what), value]);
                 self.advance(24);
             }
+            Type::BrickColor => {
+                self.invalid_if(
+                    &[format!("typeof({value}) ~= \"BrickColor\"")],
+                    what,
+                    "a BrickColor",
+                    value,
+                );
+                let at = self.at();
+                self.code.call(
+                    "",
+                    "buffer.writeu16",
+                    &[&b, &at, &format!("{value}.Number")],
+                );
+                self.advance(2);
+            }
+            Type::DateTime => {
+                self.invalid_if(
+                    &[format!("typeof({value}) ~= \"DateTime\"")],
+                    what,
+                    "a DateTime",
+                    value,
+                );
+                let at = self.at();
+                let millis = format!("{value}.UnixTimestampMillis");
+                self.code.call("", "buffer.writef64", &[&b, &at, &millis]);
+                self.advance(8);
+            }
             Type::Array { element, length } => self.write_array(element, *length, value, what),
             Type::Optional(inner) => {
                 let before = self.pending;

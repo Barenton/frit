@@ -60,9 +60,9 @@ local messages: { [number]: Message } = {
 		FromClient = false,
 		Reliable = true,
 		Batched = false,
-		MinSize = 108,
-		MaxSize = 2159,
-		MinCost = 38,
+		MinSize = 118,
+		MaxSize = 2169,
+		MinCost = 40,
 		Arguments = 1,
 	},
 	[21] = {
@@ -110,9 +110,9 @@ local messages: { [number]: Message } = {
 		FromClient = true,
 		Reliable = true,
 		Batched = false,
-		MinSize = 108,
-		MaxSize = 2159,
-		MinCost = 38,
+		MinSize = 118,
+		MaxSize = 2169,
+		MinCost = 40,
 		Arguments = 1,
 	},
 	[26] = {
@@ -349,11 +349,21 @@ local messages: { [number]: Message } = {
 		ReplyMaxSize = 6,
 		ReplyCost = 3,
 	},
+	[48] = {
+		Name = "Edge.Stamped",
+		FromClient = true,
+		Reliable = true,
+		Batched = false,
+		MinSize = 10,
+		MaxSize = 10,
+		MinCost = 2,
+		Arguments = 2,
+	},
 }
 
 return table.freeze({
 	WireVersion = 2,
-	Fingerprint = "\xdd\x8f\x70\x20\x89\x86\xdd\x98\x19\xf8\xd5\x20\x05\x41\xe5\xd5",
+	Fingerprint = "\x37\xbd\xb8\xf3\xce\x89\x6b\xc6\xf6\x1a\x24\x54\x94\x5c\x84\x11",
 	Scope = "FritEdge",
 	ManualFlush = true,
 	HasUnreliable = true,

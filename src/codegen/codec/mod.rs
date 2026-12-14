@@ -67,6 +67,8 @@ impl<'a> Refs<'a> {
             Type::Vector3 => "Vector3".to_owned(),
             Type::Color3 => "Color3".to_owned(),
             Type::CFrame => "CFrame".to_owned(),
+            Type::BrickColor => "BrickColor".to_owned(),
+            Type::DateTime => "DateTime".to_owned(),
             Type::Array { element, .. } => format!("{{ {} }}", self.type_text(element)),
             Type::Optional(inner) => format!("{}?", self.type_text(inner)),
             Type::Named(id) => self.named(*id),

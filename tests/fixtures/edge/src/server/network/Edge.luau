@@ -23,6 +23,7 @@ local Edge = {
 	Send = {},
 	Sparse = {},
 	SparseBack = {},
+	Stamped = {},
 }
 
 function Edge.Big.On(listener: (player2: Player, payload: buffer) -> ()): () -> ()
@@ -107,7 +108,7 @@ function Edge.Echo.Fire(
 	end
 	wire2.ClearCost()
 	local frameEnd2 = messages2.EncodeEcho(SCRATCH2, 4, everything)
-	return transport2.Commit(20, frameEnd2, 38 + wire2.Cost())
+	return transport2.Commit(20, frameEnd2, 40 + wire2.Cost())
 end
 
 function Edge.Echo.FireAll(
@@ -119,7 +120,7 @@ function Edge.Echo.FireAll(
 	end
 	wire2.ClearCost()
 	local frameEnd2 = messages2.EncodeEcho(SCRATCH2, 4, everything)
-	return transport2.CommitAll(20, frameEnd2, 38 + wire2.Cost())
+	return transport2.CommitAll(20, frameEnd2, 40 + wire2.Cost())
 end
 
 function Edge.Echo.FireList(
@@ -132,7 +133,7 @@ function Edge.Echo.FireList(
 	end
 	wire2.ClearCost()
 	local frameEnd2 = messages2.EncodeEcho(SCRATCH2, 4, everything)
-	return transport2.CommitList(20, frameEnd2, 38 + wire2.Cost())
+	return transport2.CommitList(20, frameEnd2, 40 + wire2.Cost())
 end
 
 function Edge.Names.On(listener: (
@@ -337,6 +338,12 @@ function Edge.SparseBack.FireList(
 	return transport2.CommitList(27, frameEnd2, 3 + wire2.Cost())
 end
 
+function Edge.Stamped.On(
+	listener: (player2: Player, paint: BrickColor, moment: DateTime) -> ()
+): () -> ()
+	return transport2.On(48, listener)
+end
+
 table.freeze(Edge.Big)
 table.freeze(Edge.BigBack)
 table.freeze(Edge.Counted)
@@ -349,5 +356,6 @@ table.freeze(Edge.NothingBack)
 table.freeze(Edge.Send)
 table.freeze(Edge.Sparse)
 table.freeze(Edge.SparseBack)
+table.freeze(Edge.Stamped)
 
 return table.freeze(Edge)
