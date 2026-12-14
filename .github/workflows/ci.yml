@@ -116,9 +116,9 @@ jobs:
       - name: Check the jobs
         run: |
           echo '${{ toJSON(needs) }}' | jq -e '
-            .gate.result == "success" and
             ([.lint, .rust, ."minimum-rust", .luau] | map(.result) | unique) as $results |
-            if .gate.outputs.run == "true" then $results == ["success"] else $results == ["skipped"] end'
+            .gate.result == "success" and
+            $results == [if .gate.outputs.run == "true" then "success" else "skipped" end]'
       # A pull request from a fork has a token that cannot write, and its run on main is
       # then a full one.
       - name: Record the tree
