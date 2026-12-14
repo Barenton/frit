@@ -58,6 +58,8 @@ pub struct Config {
     pub shared: String,
     pub server: String,
     pub client: String,
+    /// Where the test build goes, for a project that asks for one.
+    pub test: Option<String>,
     /// Where the shared directory is in the place, as a dotted path from a service.
     pub shared_instance: String,
     pub scope: String,
@@ -74,8 +76,14 @@ pub const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 5_000;
 pub const DEFAULT_PENDING_REQUESTS: u64 = 64;
 
 impl Config {
-    pub fn output_roots(&self) -> [&str; 3] {
-        [&self.shared, &self.server, &self.client]
+    pub fn output_roots(&self) -> Vec<&str> {
+        let mut roots = vec![
+            self.shared.as_str(),
+            self.server.as_str(),
+            self.client.as_str(),
+        ];
+        roots.extend(self.test.as_deref());
+        roots
     }
 }
 
@@ -312,12 +320,13 @@ pub fn parse(text: &str, path: &str) -> Result<Config, Vec<Diagnostic>> {
         reader.unknown_keys(
             output,
             "output",
-            &["shared", "server", "client", "shared_instance"],
+            &["shared", "server", "client", "test", "shared_instance"],
         );
     }
     let shared = reader.required_path(output, "output", "shared");
     let server = reader.required_path(output, "output", "server");
     let client = reader.required_path(output, "output", "client");
+    let test = reader.path(output, "output", "test");
     let shared_instance = reader.string(output, "output", "shared_instance");
     match &shared_instance {
         None => reader.report(
@@ -475,11 +484,12 @@ pub fn parse(text: &str, path: &str) -> Result<Config, Vec<Diagnostic>> {
     // Generated files are deleted when they go stale, so each side needs a directory that is
     // its own and that holds none of the files Frit reads.
     if let (Some(shared), Some(server), Some(client)) = (&shared, &server, &client) {
-        let roots = [
+        let mut roots = vec![
             ("output.shared", shared),
             ("output.server", server),
             ("output.client", client),
         ];
+        roots.extend(test.as_ref().map(|test| ("output.test", test)));
         for (index, (name, root)) in roots.iter().enumerate() {
             for (other_name, other) in &roots[index + 1..] {
                 if is_within(root, other) || is_within(other, root) {
@@ -519,6 +529,7 @@ pub fn parse(text: &str, path: &str) -> Result<Config, Vec<Diagnostic>> {
             shared,
             server,
             client,
+            test,
             shared_instance,
             scope,
             flush,
@@ -641,6 +652,23 @@ pending = 8
         // A shared prefix of the name is not a shared directory.
         let text = MINIMAL.replace("src/server/network", "src/shared/network2");
         assert_eq!(messages(&text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_test_build_has_a_directory_of_its_own() {
+        let with =
+            |test: &str| MINIMAL.replace("[output]\n", &format!("[output]\ntest = \"{test}\"\n"));
+        assert_eq!(parse(MINIMAL, FILE_NAME).unwrap().test, None);
+        assert_eq!(
+            parse(&with("tests/net"), FILE_NAME)
+                .unwrap()
+                .test
+                .as_deref(),
+            Some("tests/net")
+        );
+        assert!(messages(&with("src/shared/network/test"))[0]
+            .contains("`output.shared` and `output.test` overlap"));
+        assert!(messages(&with("network"))[0].contains("inside `output.test`"));
     }
 
     #[test]

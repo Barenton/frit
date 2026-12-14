@@ -48,6 +48,23 @@ scripts. The [recipes](../docs/recipes.md) are checked the same way. It
 downloads a Roblox definitions file unless `ROBLOX_DEFINITIONS`
 names one.
 
+## Headless test
+
+`headless/` is a small project with a [test build](../docs/testing.md), and
+`headless/run.luau` runs its server and client against each other: the
+handshake, events both ways, a rate, a request with its timeout, and the
+player leaving. It needs [Lune](https://github.com/lune-org/lune), which
+`rokit.toml` does not pin:
+
+```sh
+cargo build --release
+sh tests/headless.sh
+```
+
+Set `LUNE` to the binary when it is not on the path. `typecheck.sh` type
+checks the same test build without running it. A pass says the generated
+modules agree with each other. It says nothing about the engine.
+
 ## Studio tests
 
 The generated modules and the runtime are tested in Roblox Studio, because

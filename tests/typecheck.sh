@@ -1,6 +1,6 @@
 #!/bin/sh
-# Type checks the fixtures' generated output, the Studio test project and the examples of
-# the guide and the recipes under both of Luau's solvers. Needs rojo, luau-lsp and a Rust
+# Type checks the fixtures' generated output, the Studio test project, the examples of the
+# guide and the recipes, and the headless project's test build under both of Luau's solvers. Needs rojo, luau-lsp and a Rust
 # toolchain. Set ROBLOX_DEFINITIONS to a Roblox definitions file to skip the download.
 set -eu
 cd "$(dirname "$0")/.."
@@ -113,3 +113,18 @@ awk '/^```text$/ { inside = 1; next } /^```$/ { inside = 0 } inside' docs/recipe
 } >"$recipes/src/client/Main.client.luau"
 (cd "$recipes" && "$frit" build)
 check "$recipes" src
+
+# The test build has no instance tree: its modules require each other by path.
+headless="$(pwd)/target/headless"
+rm -rf "$headless"
+mkdir -p "$headless"
+cp -r tests/headless/. "$headless"
+(
+	cd "$headless"
+	"$frit" build
+	for solver in false true; do
+		echo "$headless, new solver: $solver"
+		luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
+			--no-strict-dm-types net run.luau
+	done
+)

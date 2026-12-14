@@ -54,7 +54,7 @@ pub fn modules(config: &Config) -> Vec<(String, String)> {
     modules
 }
 
-fn with_header(template: &str) -> String {
+pub fn with_header(template: &str) -> String {
     let body = template.strip_prefix(STRICT).unwrap_or(template);
     format!("{HEADER}{body}")
 }

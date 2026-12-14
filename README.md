@@ -18,7 +18,9 @@ what a client can send. The
 [guide](docs/guide.md) walks through a first project, the
 [recipes](docs/recipes.md) answer what a game usually needs next, and
 [versions and compatibility](docs/versioning.md) says what a release may
-change.
+change. A project can also ask for a
+[test build](docs/testing.md), which runs the generated server and client
+against each other outside Roblox.
 
 The generated modules pass their [tests](tests/README.md) in Roblox Studio and
 have been type checked under both of Luau's solvers, including a schema of a

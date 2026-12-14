@@ -67,6 +67,60 @@ fn built(main: &str) -> MemoryFileSystem {
     fs
 }
 
+#[test]
+fn a_test_build_is_written_beside_the_game_modules() {
+    let config = CONFIG.replace("[output]\n", "[output]\ntest = \"out/test\"\n");
+    let fs = MemoryFileSystem::new()
+        .with("frit.toml", &config)
+        .with("net/main.frit", MAIN);
+    let outcome = run(&fs, "build");
+    assert_eq!((outcome.code, outcome.err.as_str()), (0, ""));
+
+    let test: Vec<String> = fs
+        .paths()
+        .into_iter()
+        .filter(|path| path.starts_with("out/test/"))
+        .collect();
+    assert_eq!(
+        test,
+        [
+            "out/test/Memory.luau",
+            "out/test/client-modules/Game.luau",
+            "out/test/client-modules/Link.luau",
+            "out/test/client-modules/Routes.luau",
+            "out/test/client-modules/Transport.luau",
+            "out/test/client.luau",
+            "out/test/server-modules/Game.luau",
+            "out/test/server-modules/Link.luau",
+            "out/test/server-modules/Routes.luau",
+            "out/test/server-modules/Transport.luau",
+            "out/test/server.luau",
+            "out/test/shared/Codecs/Game.luau",
+            "out/test/shared/Messages/Game.luau",
+            "out/test/shared/Protocol.luau",
+            "out/test/shared/Runtime/Batch.luau",
+            "out/test/shared/Runtime/Bucket.luau",
+            "out/test/shared/Runtime/Dispatch.luau",
+            "out/test/shared/Runtime/Outbox.luau",
+            "out/test/shared/Runtime/Report.luau",
+            "out/test/shared/Runtime/Wire.luau",
+            "out/test/shared/Types/Game.luau",
+        ]
+    );
+    // Nothing in it reaches for the engine, and all but the links is the game's module.
+    for path in &test {
+        let text = fs.text(path).unwrap();
+        assert!(!text.contains("game:GetService"), "{path}");
+        assert!(!text.contains("require(script"), "{path}");
+    }
+    let game = fs.text("out/shared/Runtime/Wire.luau").unwrap();
+    assert_eq!(fs.text("out/test/shared/Runtime/Wire.luau").unwrap(), game);
+    assert!(fs
+        .text("out/test/server-modules/Transport.luau")
+        .unwrap()
+        .contains("local Link = require(\"./Link\")"));
+}
+
 fn snapshot(fs: &MemoryFileSystem) -> Vec<(String, String)> {
     fs.paths()
         .into_iter()

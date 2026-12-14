@@ -15,6 +15,8 @@ specification describes what the compiler and the generated modules do.
 | [Threat model](spec/threat-model.md) | What Frit defends against and what it leaves to the game |
 
 [Recipes](recipes.md) has short answers to common needs,
+[testing without Roblox](testing.md) runs the generated server and client
+against each other in one script,
 [moving from Zap](migrating-from-zap.md) maps a Zap project onto Frit, and
 [versions and compatibility](versioning.md) says what a release may change.
 

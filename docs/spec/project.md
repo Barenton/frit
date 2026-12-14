@@ -26,6 +26,7 @@ shared_instance = "ReplicatedStorage.Shared.network"
 | `output.shared` | required | The directory for modules both sides use. |
 | `output.server` | required | The directory for server modules. |
 | `output.client` | required | The directory for client modules. |
+| `output.test` | none | The directory for the [test build](#test-build). Without it there is none. |
 | `output.shared_instance` | required | Where `output.shared` is in the place: a service, then the name of each instance below it, separated by dots. |
 | `runtime.scope` | `Frit` | The [scope name](runtime.md#network-instances): 1 to 64 letters, digits and underscores. |
 | `runtime.flush` | `automatic` | `automatic` or `manual`. See [batching and flushing](runtime.md#batching-and-flushing). |
@@ -214,6 +215,33 @@ is reached through a `require` of that namespace's module, which is why the
 types of two namespaces
 [cannot depend on each other](schema.md#namespaces-and-imports).
 
+### Test build
+
+With `output.test` set, `frit build` writes the modules a second time for a
+Luau runtime outside Roblox, where a module is required by the path of its
+file and there is no engine. [Testing without Roblox](../testing.md) says how
+a test uses it.
+
+| File | Contents |
+| --- | --- |
+| `<test>/server.luau`, `<test>/client.luau` | The root module of each side. |
+| `<test>/server-modules/`, `<test>/client-modules/` | The side's other modules. |
+| `<test>/shared/` | The shared modules. |
+| `<test>/Memory.luau` | What joins the two sides: the packets in flight, the one player, the clock and its timers. |
+
+Each module has the text of the one it was made from, except that a `require`
+names a file and the line that located the shared directory is gone. The two
+`Link.luau` are different modules: they return the halves of `Memory` in place
+of the engine's remotes. A module that has modules below it, such as a
+`Routes` in parts, keeps them in a directory named after it with `-modules`
+added, because tools disagree on what a path names when a file and a
+directory share it.
+
+`output.test` is an output directory like the other three: it cannot overlap
+them or hold a file Frit reads, its files are in the manifest's `outputs`,
+and `frit verify` checks them. The test build is not laid out for StyLua: a
+`require` of a long path can pass 100 columns.
+
 ### Manifest
 
 The manifest records what was generated and from what, as JSON with a fixed
@@ -304,7 +332,7 @@ change to the meaning of an existing key changes it.
 ### Ownership
 
 Frit overwrites and deletes only files it wrote. A file is Frit's own when
-the manifest on disk lists it in `outputs` and it lies inside one of the three
+the manifest on disk lists it in `outputs` and it lies inside one of the
 output directories. A module in one of them that begins with the two lines
 every generated module begins with is also Frit's to overwrite, so that a
 project which does not keep the manifest can still build after its schema

@@ -1,0 +1,8 @@
+entry = "network/main.frit"
+
+[output]
+shared = "src/shared/network"
+server = "src/server/network"
+client = "src/client/network"
+test = "net"
+shared_instance = "ReplicatedStorage.Shared.network"

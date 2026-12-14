@@ -3,6 +3,7 @@
 mod api;
 mod codec;
 mod codecs;
+mod headless;
 mod luau;
 mod messages;
 mod parts;
@@ -119,6 +120,10 @@ pub fn generate(input: &Input) -> Vec<OutputFile> {
 
     for (path, contents) in runtime::modules(config) {
         files.push(OutputFile { path, contents });
+    }
+    if let Some(root) = &config.test {
+        let tree = headless::tree(&files, config, root);
+        files.extend(tree);
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files

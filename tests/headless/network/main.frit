@@ -1,0 +1,31 @@
+// What the headless test sends: an event each way, an unreliable one, and a request.
+namespace Shop
+
+type Tags = set<string(8)>(..4)
+type Stock = map<u16, u32>(..8)
+
+struct Item { id: u16, label: string(24), tags: Tags }
+
+event Buy {
+    from: client,
+    data: (id: u16, amount: u8(1..10)),
+    rate: 2/s,
+}
+
+event Stocked {
+    from: server,
+    data: (stock: Stock),
+}
+
+event Moved {
+    from: client,
+    delivery: unreliable,
+    data: (x: f32, y: f32),
+}
+
+request Find {
+    from: client,
+    data: (id: u16),
+    returns: Item?,
+    timeout: 2s,
+}
