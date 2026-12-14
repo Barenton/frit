@@ -88,6 +88,22 @@ client sends Bye, once, so that the server stops waiting for it.
 If the server's remotes are destroyed while a client is `Ready`, the client
 instance closes.
 
+`Network.WaitUntilReadyAsync(timeoutSeconds)` is for code that uses the
+network and does not own it. It yields until the instance is `Ready` and
+returns `true`, or returns `false` and a reason:
+
+| Reason | Meaning |
+| --- | --- |
+| `Timeout` | `timeoutSeconds` passed first. The instance may still become ready, and the call can be made again. |
+| `Closed` | Startup failed, or `Destroy` was called. |
+
+It returns at once when the instance is already `Ready` or closed. The time is
+required, a positive number of seconds, and anything else throws: a wait
+without a bound would outlive a server that never answers. It starts nothing
+and repeats nothing. `StartAsync` is still called once, by one owner, and a
+call that is waiting in `Created` waits for that. Calls that are waiting
+return in the order they were made, before `StartAsync` does.
+
 ### Both sides
 
 `Network.Destroy()` closes the instance and can be called any number of times,

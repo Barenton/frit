@@ -803,8 +803,21 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
             ],
         ),
         Side::Client => (
-            &["State", "StartError", "SendError", "RequestError"],
-            &["StartAsync", "Destroy", "Flush", "State", "Error"],
+            &[
+                "State",
+                "StartError",
+                "ReadyError",
+                "SendError",
+                "RequestError",
+            ],
+            &[
+                "StartAsync",
+                "WaitUntilReadyAsync",
+                "Destroy",
+                "Flush",
+                "State",
+                "Error",
+            ],
         ),
     };
     for name in types {

@@ -59,9 +59,10 @@ local function start(context: Harness.Context)
 		Check.Same(refused[1], Check.List(otherPlayer, "ProtocolMismatch"), "the refusal")
 	end
 
-	local started, startReason, state = context.Main("start", "Game")
+	local started, startReason, state, waits = context.Main("start", "Game")
 	Check.Equal(started, true, `StartAsync ({startReason})`)
 	Check.Equal(state, "Ready", "the client's state")
+	Check.Equal(waits, "Timeout true nil nil", "the waits for readiness")
 	Harness.WaitFor("the server to see Ready", function()
 		return Network.IsReady(player)
 	end)
@@ -244,11 +245,12 @@ local function wrongRemote(context: Harness.Context)
 	impostor.Parent = scope
 	scope.Parent = ReplicatedStorage
 
-	local started, reason, state = other("start", "Game")
+	local started, reason, state, waits = other("start", "Game")
 	scope:Destroy()
 	Check.Equal(started, false, "StartAsync")
 	Check.Equal(reason, "RemoteInvalid", "its reason")
 	Check.Equal(state, "Closed", "the client's state")
+	Check.Equal(waits, "Timeout false Closed Closed", "the waits for readiness")
 end
 
 return function(context: Harness.Context)

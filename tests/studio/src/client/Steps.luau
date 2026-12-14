@@ -118,9 +118,18 @@ function steps.listenTick()
 	ScaleNetwork.Fast.Held.On(record("Held"))
 end
 
-function steps.start(network: string): (boolean, string?, string)
-	local ok, reason = NETWORKS[network].StartAsync()
-	return ok, reason, NETWORKS[network].State()
+-- Also waits for readiness three times: before startup with a time that runs out, across
+-- it, and after it. The last value says how each wait ended.
+function steps.start(network: string): (boolean, string?, string, string)
+	local subject = NETWORKS[network]
+	local _, early = subject.WaitUntilReadyAsync(0.05)
+	local across: { any } = {}
+	task.spawn(function()
+		across = { subject.WaitUntilReadyAsync(60) }
+	end)
+	local ok, reason = subject.StartAsync()
+	local _, after = subject.WaitUntilReadyAsync(60)
+	return ok, reason, subject.State(), `{early} {across[1]} {across[2]} {after}`
 end
 
 function steps.startThrows(network: string): string

@@ -5,11 +5,13 @@ local transport = require(script.Transport)
 
 export type State = transport.State
 export type StartError = transport.StartError
+export type ReadyError = transport.ReadyError
 export type SendError = transport.SendError
 export type RequestError = transport.RequestError
 
 return table.freeze({
 	StartAsync = transport.StartAsync,
+	WaitUntilReadyAsync = transport.WaitUntilReadyAsync,
 	Destroy = transport.Destroy,
 	Flush = transport.Flush,
 	State = transport.State,

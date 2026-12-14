@@ -180,8 +180,8 @@ Names are emitted into generated Luau unchanged, which leads to these rules:
   `in`, `local`, `nil`, `not`, `or`, `repeat`, `return`, `then`, `true`,
   `until` and `while`.
 - A namespace cannot be named after a member of the generated root module:
-  `Start`, `StartAsync`, `Destroy`, `Flush`, `State`, `OnPlayerReady`,
-  `OnPlayerRefused`, `IsReady`, `Except` or `Error`.
+  `Start`, `StartAsync`, `WaitUntilReadyAsync`, `Destroy`, `Flush`, `State`,
+  `OnPlayerReady`, `OnPlayerRefused`, `IsReady`, `Except` or `Error`.
 - A namespace can name types from at most 96 other namespaces. Each one is a
   local or two in the modules generated for it, and a Luau scope holds 200.
 - A namespace cannot be named after a member of a Roblox instance, such as

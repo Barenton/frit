@@ -15,6 +15,7 @@ local Wire = require(Shared.Runtime.Wire)
 
 export type State = "Created" | "Starting" | "Ready" | "Closing" | "Closed"
 export type StartError = "Timeout" | "RemoteInvalid" | "ProtocolMismatch" | "Closed"
+export type ReadyError = "Timeout" | "Closed"
 export type SendError = "NotReady" | "Closed" | "Disconnected" | "QueueFull" | "TooLarge"
 export type RequestError =
 	SendError
@@ -42,6 +43,12 @@ type Startup = {
 	Timer: Link.Timer?,
 	AwaitingAnswer: boolean,
 	Result: StartError?,
+}
+
+-- One call to `WaitUntilReadyAsync` that is still waiting.
+type ReadyWaiter = {
+	Thread: thread,
+	Timer: Link.Timer,
 }
 
 local FRAME_HEADER = 4
@@ -133,6 +140,7 @@ local BATCH_COST = LIMITS.DecodeCostToServer
 
 local state: State = "Created"
 local startup: Startup? = nil
+local readyWaiters: { ReadyWaiter } = {}
 local reliable: Link.Reliable? = nil
 local unreliable: Link.Unreliable? = nil
 local connections: { Link.Connection } = {}
@@ -223,6 +231,24 @@ local function finishReply(id: number, call: number, status: number, value: any)
 	end
 end
 
+-- Ends every wait for readiness, in the order the waits began.
+local function finishReadyWaiters(reason: ReadyError?)
+	local waiters = readyWaiters
+	readyWaiters = {}
+	for _, waiter in waiters do
+		Link.Cancel(waiter.Timer)
+		Link.Resume(waiter.Thread, reason == nil, reason)
+	end
+end
+
+local function onReadyTimeout(waiter: ReadyWaiter)
+	local index = table.find(readyWaiters, waiter)
+	if index then
+		table.remove(readyWaiters, index)
+		Link.Resume(waiter.Thread, false, "Timeout")
+	end
+end
+
 local function close()
 	state = "Closing"
 	batch.Open = false
@@ -251,6 +277,7 @@ local function close()
 	for call in table.clone(calls) do
 		finishCall(call, failure("Closed"))
 	end
+	finishReadyWaiters("Closed")
 end
 
 -- Every way startup can end comes through here, and the first one decides the result.
@@ -271,6 +298,9 @@ local function finishStartup(reason: StartError?)
 	else
 		state = "Ready"
 		batch.Open = true
+	end
+	if not reason then
+		finishReadyWaiters(nil)
 	end
 	if current.Waiting then
 		Link.Resume(current.Thread, reason == nil, reason)
@@ -704,6 +734,28 @@ local function startAsync(): (boolean, StartError?)
 	return coroutine.yield()
 end
 
+-- Yields until the instance is ready, for at most `timeoutSeconds`. It starts nothing:
+-- `StartAsync` is still called once, by whoever owns the network.
+local function waitUntilReadyAsync(timeoutSeconds: number): (boolean, ReadyError?)
+	if
+		type(timeoutSeconds) ~= "number" or not (timeoutSeconds > 0 and timeoutSeconds < math.huge)
+	then
+		error("WaitUntilReadyAsync needs how long to wait, in seconds, as a positive number", 2)
+	end
+	if state == "Ready" then
+		return true, nil
+	elseif state == "Closing" or state == "Closed" then
+		return false, "Closed"
+	end
+	local waiter: ReadyWaiter = {
+		Thread = coroutine.running(),
+		Timer = nil :: any,
+	}
+	waiter.Timer = Link.Delay(timeoutSeconds, onReadyTimeout, waiter)
+	table.insert(readyWaiters, waiter)
+	return coroutine.yield()
+end
+
 local function getState(): State
 	return state
 end
@@ -828,6 +880,7 @@ end
 
 return table.freeze({
 	StartAsync = startAsync,
+	WaitUntilReadyAsync = waitUntilReadyAsync,
 	Destroy = destroy,
 	Flush = flush,
 	State = getState,

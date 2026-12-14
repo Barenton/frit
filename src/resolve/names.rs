@@ -14,9 +14,10 @@ pub(crate) const LUAU_RESERVED: [&str; 21] = [
 ];
 
 /// Members of the generated root module, which a namespace would shadow.
-const ROOT_MEMBERS: [&str; 10] = [
+const ROOT_MEMBERS: [&str; 11] = [
     "Start",
     "StartAsync",
+    "WaitUntilReadyAsync",
     "Destroy",
     "Flush",
     "State",
