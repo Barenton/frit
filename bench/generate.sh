@@ -31,12 +31,12 @@ cp schemas/frit.lock generated/frit-batched/frit.lock
 $frit build --config frit-batched.toml
 
 # The harness times a subject's remote handler by connecting to the remote before the
-# subject does. Frit creates its own remotes, so its server transport is given the
-# harness's Handover module in the place of Instance, which hands it remotes that are
+# subject does. Frit creates its own remotes, so the server's link to the engine is given
+# the harness's Handover module in the place of Instance, which hands it remotes that are
 # already connected. This line is the only change made to what Frit generated.
 handover='local Instance = require(game:GetService("ReplicatedStorage").Bench.Handover) :: typeof(Instance)'
-for transport in generated/frit/server/Transport.luau generated/frit-batched/server/Transport.luau; do
-	awk -v line="$handover" 'NR == 3 { print line } { print }' "$transport" \
-		> "$transport.tmp"
-	mv "$transport.tmp" "$transport"
+for link in generated/frit/server/Link.luau generated/frit-batched/server/Link.luau; do
+	awk -v line="$handover" 'NR == 3 { print line } { print }' "$link" \
+		> "$link.tmp"
+	mv "$link.tmp" "$link"
 done
