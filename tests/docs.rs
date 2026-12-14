@@ -1,4 +1,5 @@
-//! The examples a new user copies from the README, the guide and the recipes.
+//! The examples a new user copies from the README, the guide, the recipes and the page on
+//! moving from Zap.
 
 use frit::cli::{self, Parsed, Streams};
 use frit::fs::MemoryFileSystem;
@@ -6,6 +7,7 @@ use frit::fs::MemoryFileSystem;
 const README: &str = include_str!("../README.md");
 const GUIDE: &str = include_str!("../docs/guide.md");
 const RECIPES: &str = include_str!("../docs/recipes.md");
+const FROM_ZAP: &str = include_str!("../docs/migrating-from-zap.md");
 
 const CONFIG: &str = "entry = \"main.frit\"
 
@@ -71,14 +73,14 @@ fn the_guide_shows_the_files_that_init_writes() {
 
 #[test]
 fn the_schema_examples_build() {
-    let examples: Vec<String> = [README, GUIDE, RECIPES]
+    let examples: Vec<String> = [README, GUIDE, RECIPES, FROM_ZAP]
         .into_iter()
         .flat_map(|document| blocks(document, "text"))
         .collect();
     assert_eq!(
         examples.len(),
-        8,
-        "one in the README, four in the guide and three in the recipes"
+        9,
+        "one in the README, four in the guide, three in the recipes and one for Zap"
     );
 
     for example in examples {

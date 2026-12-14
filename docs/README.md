@@ -14,7 +14,8 @@ specification describes what the compiler and the generated modules do.
 | [Runtime behavior](spec/runtime.md) | Startup, handshake, sending, receiving, dispatch, limits and failures |
 | [Threat model](spec/threat-model.md) | What Frit defends against and what it leaves to the game |
 
-[Recipes](recipes.md) has short answers to common needs, and
+[Recipes](recipes.md) has short answers to common needs,
+[moving from Zap](migrating-from-zap.md) maps a Zap project onto Frit, and
 [versions and compatibility](versioning.md) says what a release may change.
 
 The [diagnostic reference](diagnostics.md) lists the compiler's error and

@@ -282,6 +282,7 @@ packets, bytes and messages, are set under `[budgets]` in `frit.toml`. The
 
 ## Next
 
+- [Moving from Zap](migrating-from-zap.md), for a game that uses Zap today.
 - [Recipes](recipes.md): requests, sending to some players, many moving
   things, one namespace for each system, CI and tests.
 - [Schema language](spec/schema.md): structs, enums, unions, arrays, optional
