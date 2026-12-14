@@ -91,13 +91,22 @@ maps one onto the other and lists what Frit leaves out on purpose.
 
 ## Performance
 
-Frit costs about what Zap and Blink do. On a workload of mixed traffic with
-its busy unreliable events marked `batch: true`, its server script time was
-5% below BlinkBlox's with one client and 5 to 8% above with eight, its client
-time was 11 to 13% below, and it sent slightly less data. Without batching
-that workload takes over one and a half times as long. The
-[benchmarks](bench/README.md) say how this was measured, and the
-[performance notes](docs/performance.md) say where the time goes.
+The [benchmarks](bench/README.md) compare Frit with Zap, Blink and BlinkBlox.
+Blink and BlinkBlox are separate tools, and the figures below name the one
+they were measured against.
+
+Zap and Blink send every unreliable message as its own packet, which is also
+Frit's default. Sent that way, Frit costs about what Zap and Blink do.
+
+BlinkBlox puts unreliable messages in a shared packet, and a Frit event does
+the same with `batch: true`. On a workload of mixed traffic with its busy
+unreliable events batched, Frit's server script time was 5% below BlinkBlox's
+with one client and 5 to 8% above BlinkBlox's with eight. Its client time was
+11 to 13% below BlinkBlox's, and it sent slightly less data than BlinkBlox.
+Without batching, Frit takes over one and a half times as long on that
+workload.
+
+The [performance notes](docs/performance.md) say where the time goes.
 
 ## Status
 
