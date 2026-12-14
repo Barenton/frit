@@ -1,0 +1,52 @@
+option ServerOutput = "../generated/blink/Server.luau"
+option ClientOutput = "../generated/blink/Client.luau"
+option RemoteScope = "BENCH_BLINK"
+option ManualReplication = true
+
+struct Item {
+	id: u32,
+	amount: u16,
+	slot: u8
+}
+
+event SmallCommand {
+	From: Client,
+	Type: Reliable,
+	Call: ManyAsync,
+	Data: u32
+}
+
+event Movement {
+	From: Server,
+	Type: Unreliable,
+	Call: ManyAsync,
+	Data: (u16, vector, f32)
+}
+
+event Input {
+	From: Client,
+	Type: Unreliable,
+	Call: ManyAsync,
+	Data: (f32, f32, u8)
+}
+
+event Inventory {
+	From: Server,
+	Type: Reliable,
+	Call: ManyAsync,
+	Data: Item[0..128]
+}
+
+event ChatToServer {
+	From: Client,
+	Type: Reliable,
+	Call: ManyAsync,
+	Data: string(0..200)
+}
+
+event ChatToClient {
+	From: Server,
+	Type: Reliable,
+	Call: ManyAsync,
+	Data: string(0..200)
+}

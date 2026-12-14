@@ -1,0 +1,80 @@
+{
+	"name": "frit-bench",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"Bench": {
+				"$path": "src/shared"
+			},
+			"Generated": {
+				"$className": "Folder",
+				"Zap": {
+					"$path": "generated/zap/Client.luau"
+				},
+				"Blink": {
+					"$path": "generated/blink/Client.luau"
+				},
+				"BlinkBlox": {
+					"$path": "generated/blinkblox/Client.luau"
+				},
+				"Frit": {
+					"$path": "generated/frit/client"
+				},
+				"FritShared": {
+					"$path": "generated/frit/shared"
+				},
+				"FritBatched": {
+					"$path": "generated/frit-batched/client"
+				},
+				"FritBatchedShared": {
+					"$path": "generated/frit-batched/shared"
+				}
+			}
+		},
+		"ServerScriptService": {
+			"Bench": {
+				"$path": "src/server"
+			},
+			"Generated": {
+				"$className": "Folder",
+				"Zap": {
+					"$path": "generated/zap/Server.luau"
+				},
+				"Blink": {
+					"$path": "generated/blink/Server.luau"
+				},
+				"BlinkBlox": {
+					"$path": "generated/blinkblox/Server.luau"
+				},
+				"Frit": {
+					"$path": "generated/frit/server"
+				},
+				"FritBatched": {
+					"$path": "generated/frit-batched/server"
+				}
+			}
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"Bench": {
+					"$path": "src/client"
+				}
+			}
+		},
+		"HttpService": {
+			"$properties": {
+				"HttpEnabled": true
+			}
+		},
+		"Players": {
+			"$properties": {
+				"CharacterAutoLoads": false
+			}
+		},
+		"Workspace": {
+			"$properties": {
+				"SignalBehavior": "Deferred"
+			}
+		}
+	}
+}

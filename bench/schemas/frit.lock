@@ -1,0 +1,13 @@
+# Written by frit. Commit this file.
+version = 1
+next = 22
+
+[messages]
+16 = "Bench.ChatToClient"
+17 = "Bench.ChatToServer"
+18 = "Bench.Input"
+19 = "Bench.Inventory"
+20 = "Bench.Movement"
+21 = "Bench.SmallCommand"
+
+[retired]

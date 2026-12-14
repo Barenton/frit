@@ -1,0 +1,16 @@
+entry = "schemas/frit.frit"
+manifest = "generated/frit/frit.manifest.json"
+
+[output]
+shared = "generated/frit/shared"
+server = "generated/frit/server"
+client = "generated/frit/client"
+shared_instance = "ReplicatedStorage.Generated.FritShared"
+
+[runtime]
+scope = "FritBench"
+flush = "manual"
+
+[limits]
+# The burst workload sends 500 commands in one tick, more than the default of 256 frames.
+frames_to_server = 512
