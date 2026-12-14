@@ -116,6 +116,7 @@ error is a terminal. A successful command prints nothing else.
 | `<shared>/Runtime/*.luau` | The parts of the runtime both sides use. They are the same for every schema. |
 | `<server>/init.luau`, `<client>/init.luau` | The root module of each side: the lifecycle functions and one field per namespace. |
 | `<server>/Transport.luau`, `<client>/Transport.luau` | The side's [network instance](runtime.md#network-instances). |
+| `<server>/Link.luau`, `<client>/Link.luau` | Everything the side asks of the engine: its remotes, the players, the frame, timers and the clock. No other generated module touches the engine. |
 | `<server>/Routes.luau`, `<client>/Routes.luau` | The decoder for each message the side receives, and on the server each event's rate and the server's budgets. |
 | `<server>/<Namespace>.luau`, `<client>/<Namespace>.luau` | The namespace's events for that side: `Fire`, `FireAll` and `FireList` for the ones it sends, `On` for the ones it receives. Its requests: `CallAsync` on the client and `Handle` on the server. Written only for a namespace that declares an event or a request. |
 | The lockfile | See [protocol identity](identity.md#lockfile). |

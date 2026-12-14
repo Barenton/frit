@@ -88,7 +88,7 @@ const INSTANCE_MEMBERS: [&str; 52] = [
 
 /// Modules the generator writes beside the namespace modules. A namespace with one of these
 /// names, in any letter case, would take its file.
-const SIDE_MODULES: [&str; 3] = ["init", "routes", "transport"];
+const SIDE_MODULES: [&str; 4] = ["init", "link", "routes", "transport"];
 
 /// Members of a generated event, which a message name would be confused with.
 const EVENT_MEMBERS: [&str; 5] = ["Fire", "FireAll", "FireList", "On", "CallAsync"];

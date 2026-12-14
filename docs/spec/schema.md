@@ -187,8 +187,8 @@ Names are emitted into generated Luau unchanged, which leads to these rules:
 - A namespace cannot be named after a member of a Roblox instance, such as
   `Parent`, `Name` or `WaitForChild`. Generated code reaches a namespace's
   module as a child of its folder, and a member of that name comes first.
-- A namespace cannot be named `Init`, `Routes` or `Transport` in any letter
-  case. Each side's directory holds a generated file of that name beside the
+- A namespace cannot be named `Init`, `Link`, `Routes` or `Transport` in any
+  letter case. Each side's directory holds a generated file of that name beside the
   namespace modules.
 - A message cannot be named after a member of a generated event: `Fire`,
   `FireAll`, `FireList`, `On` or `CallAsync`.

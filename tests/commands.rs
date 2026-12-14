@@ -91,10 +91,12 @@ fn build_writes_the_lockfile_then_the_modules_then_the_manifest() {
         [
             LOCKFILE,
             "out/client/Game.luau",
+            "out/client/Link.luau",
             "out/client/Routes.luau",
             "out/client/Transport.luau",
             "out/client/init.luau",
             "out/server/Game.luau",
+            "out/server/Link.luau",
             "out/server/Routes.luau",
             "out/server/Transport.luau",
             "out/server/init.luau",

@@ -352,11 +352,13 @@
   "outputs": [
     "src/client/network/Combat.luau",
     "src/client/network/Inventory.luau",
+    "src/client/network/Link.luau",
     "src/client/network/Routes.luau",
     "src/client/network/Transport.luau",
     "src/client/network/init.luau",
     "src/server/network/Combat.luau",
     "src/server/network/Inventory.luau",
+    "src/server/network/Link.luau",
     "src/server/network/Routes.luau",
     "src/server/network/Transport.luau",
     "src/server/network/init.luau",

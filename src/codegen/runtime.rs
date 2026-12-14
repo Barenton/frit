@@ -24,6 +24,8 @@ const SHARED: [(&str, &str); 6] = [
 ];
 const SERVER_TRANSPORT: &str = include_str!("../../runtime/server/Transport.luau");
 const CLIENT_TRANSPORT: &str = include_str!("../../runtime/client/Transport.luau");
+const SERVER_LINK: &str = include_str!("../../runtime/server/Link.luau");
+const CLIENT_LINK: &str = include_str!("../../runtime/client/Link.luau");
 
 /// Each runtime module's path and contents.
 pub fn modules(config: &Config) -> Vec<(String, String)> {
@@ -38,15 +40,16 @@ pub fn modules(config: &Config) -> Vec<(String, String)> {
         })
         .collect();
     let shared = shared_expression(&config.shared_instance);
-    for (directory, template) in [
-        (&config.server, SERVER_TRANSPORT),
-        (&config.client, CLIENT_TRANSPORT),
+    for (directory, transport, link) in [
+        (&config.server, SERVER_TRANSPORT, SERVER_LINK),
+        (&config.client, CLIENT_TRANSPORT, CLIENT_LINK),
     ] {
         let line = format!("local Shared = {shared}\n");
         modules.push((
             fs::join(directory, "Transport.luau"),
-            with_header(&template.replacen(SHARED_LINE, &line, 1)),
+            with_header(&transport.replacen(SHARED_LINE, &line, 1)),
         ));
+        modules.push((fs::join(directory, "Link.luau"), with_header(link)));
     }
     modules
 }

@@ -212,8 +212,8 @@ fn the_domains_fixture_builds_the_same_twice() {
     assert_eq!(modules("src/shared/network/Messages/"), 20);
     // With `Common`, which declares a type and no event.
     assert_eq!(modules("src/shared/network/Types/"), 21);
-    // The namespaces, the root module and the transport.
-    assert_eq!(modules("src/server/network/"), 22);
+    // The namespaces, the root module, the transport and its link to the engine.
+    assert_eq!(modules("src/server/network/"), 23);
     let has = |path: &str| first.iter().any(|(other, _)| other == path);
     assert!(has("src/shared/network/Protocol/Part1.luau"));
     for (path, contents) in &first {

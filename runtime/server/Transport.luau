@@ -1,15 +1,12 @@
 --!strict
 -- The server's network instance: its remotes, sessions, queues and listeners.
 
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-
 local Shared = game:GetService("ReplicatedStorage").Frit
 
 local Batch = require(Shared.Runtime.Batch)
 local Bucket = require(Shared.Runtime.Bucket)
 local Dispatch = require(Shared.Runtime.Dispatch)
+local Link = require(script.Parent.Link)
 local Outbox = require(Shared.Runtime.Outbox)
 local Protocol = require(Shared.Protocol)
 local Report = require(Shared.Runtime.Report)
@@ -131,6 +128,7 @@ local DECODE_BURST = math.max(2 * DECODE_RATE, LIMITS.DecodeCostToServer)
 local INSTANCE_DECODE_RATE = BUDGETS.InstanceDecodeCostPerSecond
 local INSTANCE_DECODE_BURST = math.max(INSTANCE_DECODE_RATE, LIMITS.DecodeCostToServer)
 local SCRATCH = Wire.Scratch
+local clock = Link.Clock
 -- A reply that carries no value is built here, apart from a frame being encoded.
 local REPLY = buffer.create(FRAME_HEADER + REPLY_HEADER)
 
@@ -144,10 +142,10 @@ local BATCH_FRAMES = LIMITS.FramesToClient
 local BATCH_COST = LIMITS.DecodeCostToClient
 
 local state: State = "Created"
-local folder: Folder? = nil
-local reliable: RemoteEvent? = nil
-local unreliable: UnreliableRemoteEvent? = nil
-local connections: { RBXScriptConnection } = {}
+local folder: Link.Scope? = nil
+local reliable: Link.Reliable? = nil
+local unreliable: Link.Unreliable? = nil
+local connections: { Link.Connection } = {}
 
 local sessions: { [Player]: Session } = {}
 local sessionCount = 0
@@ -260,7 +258,7 @@ local function createSession(player: Player)
 	if sessions[player] then
 		return
 	end
-	local now = os.clock()
+	local now = clock()
 	sessions[player] = {
 		Player = player,
 		State = "AwaitingHello",
@@ -579,7 +577,7 @@ local function receive(
 		return reject(player, "MalformedPacket")
 	end
 
-	local now = os.clock()
+	local now = clock()
 	local elapsed = now - session.RefilledAt
 	if elapsed > 0 then
 		session.RefilledAt = now
@@ -781,7 +779,7 @@ end
 
 -- Hands an unreliable packet to the engine for each target.
 local function fireUnreliable(targets: { Session }, packet: buffer)
-	local remote = unreliable :: UnreliableRemoteEvent
+	local remote = unreliable :: Link.Unreliable
 	if targets == readySessions and #targets > 1 and #targets == sessionCount then
 		-- Every player is a target. One call costs about the same for any number of
 		-- them, and a little more than `FireClient` does for one.
@@ -799,7 +797,7 @@ local function sendBatch(batch: Batch.Batch, session: Session?)
 		return
 	end
 	if session then
-		local remote = unreliable :: UnreliableRemoteEvent
+		local remote = unreliable :: Link.Unreliable
 		remote:FireClient(session.Player, Batch.Take(batch))
 	elseif #readySessions > 0 then
 		fireUnreliable(readySessions, Batch.Take(batch))
@@ -902,7 +900,7 @@ local function onHeartbeat()
 	if not Protocol.ManualFlush then
 		flush()
 	end
-	Report.Flush(os.clock())
+	Report.Flush(clock())
 end
 
 local function close()
@@ -946,51 +944,37 @@ local function close()
 	reliable = nil
 	unreliable = nil
 	if scope then
-		scope:Destroy()
+		Link.Close(scope)
 	end
 	Report.Finish()
 	state = "Closed"
 end
 
 local function startSteps()
-	if ReplicatedStorage:FindFirstChild(Protocol.Scope) then
-		error(`ReplicatedStorage already has a child named "{Protocol.Scope}"`, 0)
-	end
-	local scope = Instance.new("Folder")
-	scope.Name = Protocol.Scope
-	-- A place saved while the game runs must not keep the folder: the next server would
-	-- find the name taken.
-	scope.Archivable = false
+	local scope, reliableRemote, unreliableRemote =
+		Link.Open(Protocol.Scope, Protocol.HasUnreliable)
 	folder = scope
-
-	local reliableRemote = Instance.new("RemoteEvent")
-	reliableRemote.Name = "Reliable"
-	reliableRemote.Parent = scope
 	reliable = reliableRemote
 	table.insert(connections, reliableRemote.OnServerEvent:Connect(onReliable))
-
-	if Protocol.HasUnreliable then
-		local unreliableRemote = Instance.new("UnreliableRemoteEvent")
-		unreliableRemote.Name = "Unreliable"
-		unreliableRemote.Parent = scope
+	if unreliableRemote then
 		unreliable = unreliableRemote
 		table.insert(connections, unreliableRemote.OnServerEvent:Connect(onUnreliable))
 	end
 
 	instanceDecodeTokens = INSTANCE_DECODE_BURST
-	instanceRefilledAt = os.clock()
-	table.insert(connections, Players.PlayerAdded:Connect(createSession))
-	table.insert(connections, Players.PlayerRemoving:Connect(retireSession))
-	for _, player in Players:GetPlayers() do
+	instanceRefilledAt = clock()
+	table.insert(connections, Link.PlayerAdded:Connect(createSession))
+	table.insert(connections, Link.PlayerRemoving:Connect(retireSession))
+	for _, player in Link.Players() do
 		createSession(player)
 	end
 
-	scope.Parent = ReplicatedStorage
-	-- Code that reacted to the folder appearing may have destroyed the instance.
+	Link.Publish(scope)
+	-- Code that reacted to the scope appearing may have destroyed the instance.
 	if state ~= "Starting" then
 		return
 	end
-	table.insert(connections, RunService.Heartbeat:Connect(onHeartbeat))
+	table.insert(connections, Link.Heartbeat:Connect(onHeartbeat))
 	state = "Ready"
 	sharedBatch.Open = true
 end
@@ -1222,7 +1206,7 @@ local function commit(id: number, frameEnd: number, cost: number): (boolean, Sen
 		session.Batch = batch
 		addToBatch(batch, session, size, cost)
 	else
-		local remote = unreliable :: UnreliableRemoteEvent
+		local remote = unreliable :: Link.Unreliable
 		remote:FireClient(session.Player, copyFrame(size))
 	end
 	return true, nil
@@ -1309,7 +1293,7 @@ end
 
 -- The players that are ready, without one of them.
 local function except(excluded: Player): { Player }
-	if typeof(excluded) ~= "Instance" or not excluded:IsA("Player") then
+	if not Link.IsPlayer(excluded) then
 		Wire.Invalid("Except", "a Player", excluded)
 	end
 	local players = table.create(#readySessions) :: { Player }
@@ -1332,7 +1316,7 @@ local function beginList(players: Recipients): SendError?
 	if type(list) == "table" and list[1] == nil and next(list) ~= nil then
 		-- A set: its keys are the players, whatever their values.
 		for player: Player in list do
-			if typeof(player) ~= "Instance" or not player:IsA("Player") then
+			if not Link.IsPlayer(player) then
 				table.clear(pendingTargets)
 				Wire.Invalid("FireList key", "a Player", player)
 			end
@@ -1343,7 +1327,7 @@ local function beginList(players: Recipients): SendError?
 	local count = Wire.ArrayLength("FireList", list, 0, math.huge, "an array of players")
 	for index = 1, count do
 		local player: Player = list[index]
-		if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		if not Link.IsPlayer(player) then
 			table.clear(pendingTargets)
 			table.clear(pendingSeen)
 			Wire.Invalid(`FireList player {index}`, "a Player", player)
