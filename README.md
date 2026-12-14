@@ -1,57 +1,31 @@
 # Frit
 
-Frit is a networking compiler for Roblox. You describe your events in a small
-schema language, and Frit generates typed Luau modules that send and receive
-them through one shared pair of remotes, serialized with `buffer`.
+Frit is a networking compiler for Roblox. You describe your events and
+requests in a small schema language, and Frit generates typed, strict Luau
+modules that send and receive them through one shared pair of remotes,
+serialized with `buffer`.
 
 It is meant to stay small. Frit handles the transport boundary: encoding,
 validation, batching and lifecycle. It is not a replication framework and does
 not make decisions about your game's architecture.
 
-## Status
+## Install
 
-Frit is in development. `v0.1.0` is the first release, and the
-[changelog](CHANGELOG.md) lists what it has. The compiler has the
-`init`, `build`, `check`, `verify` and `inspect` commands. It generates reliable and unreliable events,
-client-to-server requests, the protocol handshake and the server's limits on
-what a client can send. The
-[guide](docs/guide.md) walks through a first project, the
-[recipes](docs/recipes.md) answer what a game usually needs next, and
-[versions and compatibility](docs/versioning.md) says what a release may
-change. A project can also ask for a
-[test build](docs/testing.md), which runs the generated server and client
-against each other outside Roblox.
+With [Rokit](https://github.com/rojo-rbx/rokit):
 
-The generated modules pass their [tests](tests/README.md) in Roblox Studio and
-have been type checked under both of Luau's solvers, including a schema of a
-thousand events in twenty namespaces. They have been measured against
-existing tools on the [benchmarks](bench/README.md). Frit costs about what
-Zap and Blink do. Where many unreliable messages are sent and those events
-are marked `batch: true`, its server script time was 5% below BlinkBlox's
-with one client and 5 to 8% above with eight, its client time was 11 to 13%
-below, and it sent slightly less data. Without batching it takes over one
-and a half times as long. On a live server the same workload delivered every
-message, with latency and client time inside the budget and server time too
-variable between servers to judge. The [specification](docs/README.md) is a draft, so the schema
-language and the wire format can still change.
+```sh
+rokit add Barenton/frit@0.1.0
+```
 
-## Design goals
-
-- Generated output is byte-for-byte reproducible, so rebuilding an unchanged
-  schema produces no diff.
-- Output is split by namespace instead of one large module per side, with a
-  single transport shared between them.
-- Message IDs are kept in a lockfile and stay put when unrelated messages are
-  added or removed.
-- Decoding is bounded. Malformed or oversized packets are rejected before any
-  handler runs.
-- Generated code is self-contained strict Luau with no runtime package to
-  install.
-
-## Example schema
-
-A schema looks like this. The [schema language](docs/spec/schema.md) has the
+Or download the archive for your system from the
+[releases](https://github.com/Barenton/frit/releases), or build from source
+with `cargo install --path .`. The [guide](docs/guide.md#install) has the
 details.
+
+## A first look
+
+A schema names what the two sides can say to each other. The
+[schema language](docs/spec/schema.md) has the details.
 
 ```text
 namespace Inventory
@@ -72,20 +46,82 @@ event Updated {
 }
 ```
 
-## Roadmap
+`frit init` writes a starting `frit.toml` and schema, and `frit build`
+generates a module for the server and one for the client. The server then
+reads:
 
-1. Specification and baseline: grammar, wire format, failure semantics and
-   benchmark fixtures. Done.
-2. Compiler foundation: parser, semantic checks, lockfile and deterministic
-   generation. Done.
-3. First playable transport: reliable and unreliable events running in Studio.
-   Done.
-4. Public beta: protocol handshake, `verify` and `watch`, docs and release
-   binaries. Done: `v0.1.0` is the first release, with binaries for
-   Linux, macOS and Windows.
-5. 1.0: client-to-server requests, Instance references and migration guides.
-   Requests and references are done, and there is a guide for
-   [moving from Zap](docs/migrating-from-zap.md).
+```luau
+local Network = require(ServerScriptService.Server.network)
+
+Network.Inventory.Equip.On(function(player: Player, itemId: number)
+	-- itemId is already known to be a u32, and the player to be within the event's rate.
+end)
+
+Network.Start()
+```
+
+The [guide](docs/guide.md) walks through a whole project, and the
+[recipes](docs/recipes.md) answer what a game usually needs next.
+
+## What it does
+
+- Reliable and unreliable events in both directions, with `FireAll`,
+  `FireList` and `Network.Except` on the server. An unreliable event can set
+  `batch: true` to share a packet with others sent in the same frame.
+- Client-to-server requests: `CallAsync` on the client, `Handle` on the
+  server, with a timeout and a typed result.
+- Structs, enums, unions, optionals, bounded arrays, strings and
+  bytes, declared maps and sets, Roblox datatypes and Instance references.
+- A handshake that refuses a client built from another schema.
+- Limits on what a client can send: a rate for each event, budgets for each
+  player and bounded decoding. A malformed or oversized packet is rejected
+  before any listener runs.
+- A lockfile that keeps message IDs where they are when unrelated messages
+  are added or removed.
+- Output that is byte-for-byte reproducible, split by namespace, and
+  self-contained: there is no runtime package to install. It passes StyLua
+  and Selene and type checks under both of Luau's solvers.
+- A [test build](docs/testing.md) that runs the generated server and client
+  against each other outside Roblox.
+- The `init`, `build` (with `--locked` and `--watch`), `check`, `verify` and
+  `inspect` commands.
+
+Coming from Zap, read [moving from Zap](docs/migrating-from-zap.md), which
+maps one onto the other and lists what Frit leaves out on purpose.
+
+## Performance
+
+Frit costs about what Zap and Blink do. On a workload of mixed traffic with
+its busy unreliable events marked `batch: true`, its server script time was
+5% below BlinkBlox's with one client and 5 to 8% above with eight, its client
+time was 11 to 13% below, and it sent slightly less data. Without batching
+that workload takes over one and a half times as long. The
+[benchmarks](bench/README.md) say how this was measured, and the
+[performance notes](docs/performance.md) say where the time goes.
+
+## Status
+
+`v0.1.0` is the first release, and the [changelog](CHANGELOG.md) lists what
+it has. Frit is not at 1.0: the schema language and the wire format can
+still change between releases, and
+[versions and compatibility](docs/versioning.md) says how. The generated
+modules pass their [tests](tests/README.md) in Roblox Studio.
+
+## Documentation
+
+| Page | Covers |
+| --- | --- |
+| [Guide](docs/guide.md) | Installing Frit and adding it to a game |
+| [Recipes](docs/recipes.md) | Short answers to common needs |
+| [Testing without Roblox](docs/testing.md) | The test build |
+| [Moving from Zap](docs/migrating-from-zap.md) | What maps onto what, and what does not |
+| [Diagnostics](docs/diagnostics.md) | The compiler's error and warning codes |
+| [Specification](docs/README.md) | The schema language, wire format, runtime and threat model |
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change.
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 

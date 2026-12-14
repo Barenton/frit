@@ -5,6 +5,8 @@ edition = "2021"
 rust-version = "1.85"
 license = "MIT"
 description = "A networking compiler for Roblox"
+repository = "https://github.com/Barenton/frit"
+readme = "README.md"
 publish = false
 
 [dependencies]
