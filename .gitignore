@@ -1,0 +1,13 @@
+/target/
+/bench/generated/
+/tests/fixtures/scale/src/
+/tests/fixtures/scale/network/frit.lock
+/tests/fixtures/scale/network/frit.manifest.json
+/tests/fixtures/domains/src/
+/tests/fixtures/domains/network/frit.lock
+/tests/fixtures/domains/network/frit.manifest.json
+__pycache__/
+.DS_Store
+Thumbs.db
+# Benchmark session reports.
+/bench/results/**/*.json
