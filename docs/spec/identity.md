@@ -99,13 +99,36 @@ would see it.
 | The same name twice in `[messages]` | Error naming the entries. |
 | A name that is not a fully qualified message name, or an ID with leading zeros | Error. |
 
-Two branches that each allocate an ID will usually pick the same one. Git
-reports a conflict in the lockfile, or the merged file ends up with one ID
-listed twice.
+### Merge conflicts
 
-When both entries are new messages, the short way is to take either
-branch's lockfile whole and run `frit build`: the message the file does not
-list gets the next ID. To resolve it by hand, or when one side retired an ID:
+Two branches that each allocate an ID will usually pick the same one, and Git
+reports a conflict in the lockfile. Every command then fails with `E0608`,
+because the file does not say which branch's IDs are in use: a server that is
+already running was built from one of them.
+
+`frit build --resolve ours` and `frit build --resolve theirs` settle it, with
+Git's meaning of the two words. In a merge, `ours` is the branch that was
+checked out and `theirs` the one merged in. In a rebase, `ours` is the branch
+rebased onto and `theirs` the commit being replayed. Name the side that has
+been released, or either one if neither has.
+
+- Every entry of the named side stays where it is, active or retired.
+- An entry of the other side at an ID the named side never reached stays too.
+  If the named side already lists its message, the entry is kept as retired.
+- An entry of the other side at an ID the named side uses is left out. Its
+  message, if the schema has it, gets a new ID as any new message does.
+- `next` is the larger of the two.
+
+The build then goes on as usual and writes the lockfile, the modules and the
+manifest. Both sides have to be valid lockfiles, and `--resolve` for a
+lockfile without a conflict is an error. Schema files in conflict are the
+project's to merge first.
+
+A manifest in conflict needs nothing: it is build output, and `frit build`
+replaces it.
+
+A merge can also succeed and leave one ID listed twice, which is an
+[error](#errors) with no sides to choose from. Resolve that by hand:
 
 1. Set `next` to the larger of the two branches' values.
 2. Keep both entries. Leave one at the contested ID, give the other the ID in
@@ -113,8 +136,7 @@ list gets the next ID. To resolve it by hand, or when one side retired an ID:
 3. Run `frit build`, which regenerates the code that uses the moved ID.
 
 When one of the two entries is retired, move that one, since nothing refers to
-a retired ID. When both are active, either can move. No entry is deleted, so
-no history is lost.
+a retired ID. When both are active, move the one that has not been released.
 
 ## Fingerprint
 

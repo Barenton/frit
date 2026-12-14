@@ -4,6 +4,7 @@ use std::io::Write;
 
 use crate::build::{self, read_text};
 use crate::config;
+use crate::conflict::Side;
 use crate::diagnostics::{self, has_errors, Code, Diagnostic, Style};
 use crate::fs::FileSystem;
 use crate::output::{self, Change};
@@ -31,6 +32,8 @@ Commands:
 Options:
   --config <path>   Use this configuration instead of the nearest frit.toml
   --locked          With build: fail instead of changing the lockfile
+  --resolve <side>  With build: settle a merge conflict in the lockfile, keeping
+                    every ID of `ours` or `theirs`
   --watch           With build: build again whenever the schema changes
   --json            With check and verify: print diagnostics as JSON
   --no-color        Do not color diagnostics
@@ -74,6 +77,8 @@ pub enum Command {
     Init,
     Build {
         locked: bool,
+        /// The side of a lockfile in conflict whose IDs are kept.
+        resolve: Option<Side>,
     },
     /// `build --watch`.
     Watch,
@@ -103,6 +108,7 @@ pub fn parse_arguments(arguments: &[String]) -> Parsed {
     let mut command = None;
     let mut config = None;
     let mut locked = false;
+    let mut resolve = None;
     let mut watch = false;
     let mut json = false;
     let mut no_color = false;
@@ -116,6 +122,10 @@ pub fn parse_arguments(arguments: &[String]) -> Parsed {
             "--watch" => watch = true,
             "--json" => json = true,
             "--no-color" => no_color = true,
+            "--resolve" => match remaining.next().and_then(|side| Side::from_name(side)) {
+                Some(side) => resolve = Some(side),
+                None => return Parsed::Invalid("`--resolve` needs `ours` or `theirs`".to_owned()),
+            },
             "--config" => match remaining.next() {
                 Some(path) => config = Some(path.clone()),
                 None => return Parsed::Invalid("`--config` needs a path".to_owned()),
@@ -133,8 +143,13 @@ pub fn parse_arguments(arguments: &[String]) -> Parsed {
         Some("build") if watch && locked => {
             return Parsed::Invalid("`--watch` and `--locked` cannot be used together".to_owned())
         }
+        Some("build") if resolve.is_some() && (watch || locked) => {
+            return Parsed::Invalid(
+                "`--resolve` cannot be used with `--watch` or `--locked`".to_owned(),
+            )
+        }
         Some("build") if watch => Command::Watch,
-        Some("build") => Command::Build { locked },
+        Some("build") => Command::Build { locked, resolve },
         Some("check") => Command::Check,
         Some("verify") => Command::Verify,
         Some("inspect") => Command::Inspect,
@@ -143,6 +158,9 @@ pub fn parse_arguments(arguments: &[String]) -> Parsed {
     };
     if locked && !matches!(command, Command::Build { .. }) {
         return Parsed::Invalid("`--locked` only applies to `build`".to_owned());
+    }
+    if resolve.is_some() && !matches!(command, Command::Build { .. }) {
+        return Parsed::Invalid("`--resolve` only applies to `build`".to_owned());
     }
     if watch && command != Command::Watch {
         return Parsed::Invalid("`--watch` only applies to `build`".to_owned());
@@ -274,7 +292,10 @@ pub fn watch(
     wait: &mut dyn FnMut() -> bool,
 ) -> u8 {
     let build = Invocation {
-        command: Command::Build { locked: false },
+        command: Command::Build {
+            locked: false,
+            resolve: None,
+        },
         ..invocation.clone()
     };
     loop {
@@ -338,7 +359,12 @@ fn execute(
         }
     };
 
-    let Some(compiled) = build::compile(fs, &config, config_path, sources, diagnostics) else {
+    let keep = match invocation.command {
+        Command::Build { resolve, .. } => resolve,
+        _ => None,
+    };
+    let Some(compiled) = build::compile(fs, &config, config_path, keep, sources, diagnostics)
+    else {
         return false;
     };
     if let Some(problem) = output::missing_lockfile(fs, &config, &compiled) {
@@ -353,7 +379,7 @@ fn execute(
             let _ = streams.out.write_all(compiled.manifest.as_bytes());
             true
         }
-        Command::Build { locked } => {
+        Command::Build { locked, .. } => {
             let Some(changes) = output::plan(fs, &config, &compiled, diagnostics) else {
                 return false;
             };
@@ -403,7 +429,10 @@ mod tests {
         assert_eq!(
             parse("build --locked --no-color"),
             Parsed::Run(Invocation {
-                command: Command::Build { locked: true },
+                command: Command::Build {
+                    locked: true,
+                    resolve: None,
+                },
                 config: None,
                 json: false,
                 no_color: true,
@@ -441,6 +470,11 @@ mod tests {
             "build --config",
             "build --fast",
             "check --watch",
+            "build --resolve",
+            "build --resolve mine",
+            "build --resolve ours --locked",
+            "build --watch --resolve theirs",
+            "check --resolve ours",
             "build --watch --locked",
             "init --config a.toml",
         ] {

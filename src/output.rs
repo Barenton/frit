@@ -3,9 +3,12 @@
 //! Frit only ever overwrites or deletes a file it wrote itself. A file counts as its own
 //! when the manifest on disk lists it.
 
+use std::collections::BTreeSet;
+
 use crate::build::{read_text, Compiled};
 use crate::codegen::{self, HEADER};
 use crate::config::{self, Config};
+use crate::conflict;
 use crate::diagnostics::{Code, Diagnostic};
 use crate::fs::{self, EntryKind, FileSystem};
 use crate::manifest;
@@ -76,10 +79,16 @@ pub fn plan(
         return None;
     }
     let manifest_on_disk = read_text(fs, &config.manifest, diagnostics)?;
-    if manifest_on_disk
-        .as_deref()
-        .is_some_and(|text| !manifest::is_manifest(text))
-    {
+    // A merge of two branches that both built leaves the manifest in conflict. It is
+    // still Frit's, and what either side listed is still Frit's to replace or delete.
+    let manifests: Vec<String> = match &manifest_on_disk {
+        Some(text) => match conflict::sides(text) {
+            Some((ours, theirs)) => vec![ours, theirs],
+            None => vec![text.clone()],
+        },
+        None => Vec::new(),
+    };
+    if manifests.iter().any(|text| !manifest::is_manifest(text)) {
         diagnostics.push(
             Diagnostic::in_path(
                 Code::OutputCollision,
@@ -90,7 +99,10 @@ pub fn plan(
         );
         return None;
     }
-    let managed = managed_files(config, manifest_on_disk.as_deref());
+    let managed: BTreeSet<String> = manifests
+        .iter()
+        .flat_map(|text| managed_files(config, Some(text)))
+        .collect();
 
     // The lockfile goes first: a build interrupted after it can be run again, where one
     // that left modules and no lockfile could not tell which IDs they were built with.

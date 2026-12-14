@@ -54,6 +54,27 @@ impl Lockfile {
             .collect()
     }
 
+    /// This lockfile with what another branch allocated beside it. Every entry here stays.
+    /// An entry of `other` at an ID this file never reached stays as well, retired if this
+    /// file already has its message. One at an ID this file uses is left out: its message,
+    /// if the schema has it, is then numbered as a new one.
+    pub fn reconcile(&self, other: &Lockfile) -> Lockfile {
+        let mut merged = self.clone();
+        merged.next = self.next.max(other.next);
+        let active: BTreeSet<&str> = self.messages.values().map(String::as_str).collect();
+        for (id, name) in other.messages.range(self.next..) {
+            if active.contains(name.as_str()) {
+                merged.retired.insert(*id, name.clone());
+            } else {
+                merged.messages.insert(*id, name.clone());
+            }
+        }
+        for (id, name) in other.retired.range(self.next..) {
+            merged.retired.insert(*id, name.clone());
+        }
+        merged
+    }
+
     /// The lockfile after a build of a schema with exactly these messages: listed messages
     /// keep their IDs, new ones are numbered in byte order of their names, and listed
     /// messages that are gone are retired.
@@ -297,6 +318,42 @@ next = 20
                 .map(|diagnostic| diagnostic.code)
                 .collect(),
         }
+    }
+
+    #[test]
+    fn reconciling_keeps_one_side_whole() {
+        let file = |next: u32, messages: &[(u32, &str)], retired: &[(u32, &str)]| Lockfile {
+            next,
+            messages: messages
+                .iter()
+                .map(|(id, name)| (*id, (*name).to_owned()))
+                .collect(),
+            retired: retired
+                .iter()
+                .map(|(id, name)| (*id, (*name).to_owned()))
+                .collect(),
+        };
+        // Both added `A.New`, the other side also allocated and retired past this one.
+        let kept = file(18, &[(16, "A.Old"), (17, "A.New")], &[]);
+        let other = file(
+            21,
+            &[(16, "A.Old"), (18, "A.New"), (20, "A.Late")],
+            &[(17, "A.Gone"), (19, "A.Brief")],
+        );
+        let merged = kept.reconcile(&other);
+        assert_eq!(
+            merged,
+            file(
+                21,
+                &[(16, "A.Old"), (17, "A.New"), (20, "A.Late")],
+                &[(18, "A.New"), (19, "A.Brief")],
+            )
+        );
+        // Every ID below `next` is still listed once, so the result parses.
+        assert_eq!(parse(&merged.render(), "frit.lock"), Ok(merged));
+
+        // The side that is behind adds nothing.
+        assert_eq!(other.reconcile(&kept), other);
     }
 
     #[test]

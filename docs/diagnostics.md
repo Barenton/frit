@@ -90,6 +90,7 @@ meaning between releases, and a retired code is not reused. The
 | `E0605` | No lockfile, although generated output exists. |
 | `E0606` | A lockfile that a locked build or verify would have to change. |
 | `E0607` | No message IDs left to allocate. |
+| `E0608` | A lockfile with a merge conflict and no side named, or a side named for a lockfile without one. |
 
 ## Configuration and output
 

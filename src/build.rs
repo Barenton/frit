@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::codegen::{self, OutputFile};
 use crate::config::Config;
+use crate::conflict::{self, Side};
 use crate::diagnostics::{has_errors, Code, Diagnostic};
 use crate::fingerprint;
 use crate::fs::FileSystem;
@@ -66,6 +67,7 @@ pub fn compile(
     fs: &dyn FileSystem,
     config: &Config,
     config_path: &str,
+    keep: Option<Side>,
     sources: &mut Sources,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<Compiled> {
@@ -82,28 +84,12 @@ pub fn compile(
     // from the canonical one only in that is the canonical one.
     let lockfile_on_disk =
         read_text(fs, &config.lockfile, diagnostics)?.map(|text| text.replace("\r\n", "\n"));
-    let previous = match &lockfile_on_disk {
-        Some(text) => match lockfile::parse(text, &config.lockfile) {
-            Ok(lockfile) => {
-                if lockfile.render() != *text {
-                    diagnostics.push(
-                        Diagnostic::in_path(
-                            Code::NoncanonicalLockfile,
-                            &config.lockfile,
-                            "the lockfile is valid but not in the form `frit build` writes",
-                        )
-                        .with_help("run `frit build` to rewrite it"),
-                    );
-                }
-                lockfile
-            }
-            Err(problems) => {
-                diagnostics.extend(problems);
-                return None;
-            }
-        },
-        None => Lockfile::default(),
-    };
+    let previous = previous_lockfile(
+        lockfile_on_disk.as_deref(),
+        &config.lockfile,
+        keep,
+        diagnostics,
+    )?;
 
     let names: BTreeSet<String> = schema
         .messages
@@ -165,6 +151,74 @@ pub fn compile(
         lockfile_on_disk,
         sources: source_paths,
     })
+}
+
+/// The lockfile the build starts from. One that a merge left in conflict is settled only
+/// when `keep` names the side whose IDs are in use: which side that is cannot be read from
+/// the file.
+fn previous_lockfile(
+    text: Option<&str>,
+    path: &str,
+    keep: Option<Side>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Lockfile> {
+    let mut parse = |text: &str| match lockfile::parse(text, path) {
+        Ok(lockfile) => Some(lockfile),
+        Err(problems) => {
+            diagnostics.extend(problems);
+            None
+        }
+    };
+    match (text.and_then(conflict::sides), keep) {
+        (Some((ours, theirs)), Some(side)) => {
+            let ours = parse(&ours);
+            let theirs = parse(&theirs);
+            let (ours, theirs) = (ours?, theirs?);
+            Some(match side {
+                Side::Ours => ours.reconcile(&theirs),
+                Side::Theirs => theirs.reconcile(&ours),
+            })
+        }
+        (Some(_), None) => {
+            diagnostics.push(
+                Diagnostic::in_path(
+                    Code::LockfileConflict,
+                    path,
+                    "the lockfile has a merge conflict",
+                )
+                .with_help(
+                    "run `frit build --resolve ours` or `frit build --resolve theirs`, naming \
+                     the side whose IDs are already in use",
+                ),
+            );
+            None
+        }
+        (None, Some(_)) => {
+            diagnostics.push(Diagnostic::in_path(
+                Code::LockfileConflict,
+                path,
+                "`--resolve` names a side of a merge conflict, and the lockfile has none",
+            ));
+            None
+        }
+        (None, None) => {
+            let Some(text) = text else {
+                return Some(Lockfile::default());
+            };
+            let lockfile = parse(text)?;
+            if lockfile.render() != text {
+                diagnostics.push(
+                    Diagnostic::in_path(
+                        Code::NoncanonicalLockfile,
+                        path,
+                        "the lockfile is valid but not in the form `frit build` writes",
+                    )
+                    .with_help("run `frit build` to rewrite it"),
+                );
+            }
+            Some(lockfile)
+        }
+    }
 }
 
 /// The text of a file, `Some(None)` if it does not exist, or `None` after reporting why it

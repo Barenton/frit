@@ -19,8 +19,15 @@ fn describe(fs: &MemoryFileSystem) -> String {
     let config = config::parse(CONFIG, "frit.toml").unwrap();
     let mut sources = Sources::default();
     let mut diagnostics = Vec::new();
-    let compiled = build::compile(fs, &config, "frit.toml", &mut sources, &mut diagnostics)
-        .unwrap_or_else(|| panic!("{diagnostics:?}"));
+    let compiled = build::compile(
+        fs,
+        &config,
+        "frit.toml",
+        None,
+        &mut sources,
+        &mut diagnostics,
+    )
+    .unwrap_or_else(|| panic!("{diagnostics:?}"));
     let description = fingerprint::describe(&compiled.schema, &compiled.ids, &compiled.limits);
     assert_eq!(
         compiled.fingerprint,

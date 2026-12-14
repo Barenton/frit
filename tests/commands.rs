@@ -339,6 +339,109 @@ fn stale_modules_are_deleted_and_other_files_are_kept() {
     );
 }
 
+const FIVE: &str = "namespace Game
+event A { from: client }
+event B { from: client }
+event C { from: client }
+event D { from: client }
+event E { from: client }
+";
+
+/// Two branches from a lockfile with `A` and `B`: ours added `C`, theirs `D` and `E`.
+const CONFLICT: &str = "# Written by frit. Commit this file.
+version = 1
+<<<<<<< HEAD
+next = 19
+=======
+next = 20
+>>>>>>> feature
+
+[messages]
+16 = \"Game.A\"
+17 = \"Game.B\"
+<<<<<<< HEAD
+18 = \"Game.C\"
+=======
+18 = \"Game.D\"
+19 = \"Game.E\"
+>>>>>>> feature
+
+[retired]
+";
+
+#[test]
+fn a_lockfile_in_conflict_waits_for_a_side_to_be_named() {
+    let fs = project(FIVE).with(LOCKFILE, CONFLICT);
+    for command in ["build", "check", "verify", "inspect"] {
+        let outcome = run(&fs, command);
+        assert_eq!(outcome.code, 1, "{command}");
+        assert!(
+            outcome
+                .err
+                .starts_with("error[E0608]: the lockfile has a merge conflict"),
+            "{command}: {}",
+            outcome.err
+        );
+        assert_eq!(fs.take_writes(), Vec::<String>::new(), "{command}");
+    }
+
+    // A side is only named for a conflict.
+    let settled = built(FIVE);
+    let outcome = run(&settled, "build --resolve ours");
+    assert_eq!(outcome.code, 1);
+    assert!(outcome.err.starts_with("error[E0608]"), "{}", outcome.err);
+    let outcome = run(&project(FIVE), "build --resolve ours");
+    assert!(outcome.err.starts_with("error[E0608]"), "{}", outcome.err);
+}
+
+#[test]
+fn resolving_a_lockfile_keeps_every_id_of_the_named_side() {
+    let lockfile = |side: &str| {
+        let fs = project(FIVE).with(LOCKFILE, CONFLICT);
+        let outcome = run(&fs, &format!("build --resolve {side}"));
+        assert_eq!((outcome.code, outcome.err.as_str()), (0, ""), "{side}");
+        // What it wrote is an ordinary lockfile, and the next build changes nothing.
+        fs.take_writes();
+        assert_eq!(run(&fs, "build --locked").code, 0);
+        assert_eq!(fs.take_writes(), Vec::<String>::new());
+        fs.text(LOCKFILE).unwrap()
+    };
+    // `E` was at an ID ours never reached, so it stays. `D` was at ours' 18 and moves.
+    assert_eq!(
+        lockfile("ours"),
+        "# Written by frit. Commit this file.\nversion = 1\nnext = 21\n\n[messages]\n16 = \"Game.A\"\n17 = \"Game.B\"\n18 = \"Game.C\"\n19 = \"Game.E\"\n20 = \"Game.D\"\n\n[retired]\n"
+    );
+    assert_eq!(
+        lockfile("theirs"),
+        "# Written by frit. Commit this file.\nversion = 1\nnext = 21\n\n[messages]\n16 = \"Game.A\"\n17 = \"Game.B\"\n18 = \"Game.D\"\n19 = \"Game.E\"\n20 = \"Game.C\"\n\n[retired]\n"
+    );
+}
+
+#[test]
+fn a_manifest_in_conflict_is_still_the_builds_own() {
+    let one = built(MAIN);
+    let two = built(&format!("{MAIN}event Extra {{ from: client }}\n"));
+    let conflict = format!(
+        "<<<<<<< HEAD\n{}=======\n{}>>>>>>> feature\n",
+        one.text(MANIFEST).unwrap(),
+        two.text(MANIFEST).unwrap()
+    );
+    let fs = two.with(MANIFEST, &conflict);
+    fs.take_writes();
+    let outcome = run(&fs, "build");
+    assert_eq!((outcome.code, outcome.err.as_str()), (0, ""));
+    assert_eq!(fs.take_writes(), [MANIFEST]);
+    assert!(!fs.text(MANIFEST).unwrap().contains("<<<<<<<"));
+
+    let fs = fs.with(
+        MANIFEST,
+        "<<<<<<< HEAD\nnotes\n=======\nmore\n>>>>>>> feature\n",
+    );
+    let outcome = run(&fs, "build");
+    assert_eq!(outcome.code, 1);
+    assert!(outcome.err.contains("is not a manifest"), "{}", outcome.err);
+}
+
 #[test]
 fn the_manifest_names_a_rate_by_its_period() {
     for (rate, per) in [

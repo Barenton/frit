@@ -10,6 +10,7 @@ pub mod build;
 pub mod cli;
 pub mod codegen;
 pub mod config;
+pub mod conflict;
 pub mod diagnostics;
 pub mod fingerprint;
 pub mod fs;

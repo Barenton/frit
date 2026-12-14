@@ -111,6 +111,7 @@ codes! {
     LockfileMissing = "E0605", "No lockfile, although generated output exists.";
     LockfileOutdated = "E0606", "A lockfile that a locked build or verify would have to change.";
     IdsExhausted = "E0607", "No message IDs left to allocate.";
+    LockfileConflict = "E0608", "A lockfile with a merge conflict and no side named, or a side named for a lockfile without one.";
 
     ConfigNotFound = "E0701", "No `frit.toml` in the working directory or above it.";
     ConfigSyntax = "E0702", "A `frit.toml` that does not parse.";

@@ -77,6 +77,7 @@ outside all three.
 | `frit init` | Writes a `frit.toml` and an example schema in the working directory. It fails if `frit.toml` exists, and it leaves an existing schema alone. |
 | `frit build` | Compiles the schema and brings the generated modules, the lockfile and the manifest up to date. If anything is wrong, it writes nothing. |
 | `frit build --locked` | The same, but fails if the lockfile would change. |
+| `frit build --resolve ours`, `frit build --resolve theirs` | The same, for a lockfile that a merge left in conflict: [keeps every ID of the named side](identity.md#merge-conflicts). Not with `--locked` or `--watch`. |
 | `frit build --watch` | Builds, then builds again whenever the configuration, the lockfile or a schema file changes, until it is interrupted. |
 | `frit check` | Compiles the schema in memory and reports diagnostics. It never writes. |
 | `frit verify` | Fails if `frit build` would change anything: a generated module that is missing, different or left over, a lockfile that does not match the schema, or a manifest written by another compiler version. It never writes. |
@@ -338,7 +339,8 @@ output directories. A module in one of them that begins with the two lines
 every generated module begins with is also Frit's to overwrite, so that a
 project which does not keep the manifest can still build after its schema
 changes. Anything else in those directories belongs to the project and is
-left alone.
+left alone. A manifest that a merge left in conflict counts as both of its
+sides: it is replaced, and a file either side lists is Frit's own.
 
 - A generated module whose path is taken by a file that is not Frit's own,
   with different contents, is an error. Nothing is written.
