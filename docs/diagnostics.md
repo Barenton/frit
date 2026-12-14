@@ -71,7 +71,7 @@ meaning between releases, and a retired code is not reused. The
 | Code | Reported for |
 | --- | --- |
 | `E0501` | A property that this kind of message does not accept. |
-| `E0502` | A rate outside 1 to 10,000, or on an event the server sends. |
+| `E0502` | A rate outside 1 to 10,000, a period outside 1 second to 1 hour, or a rate on an event the server sends. |
 | `E0503` | An event with more than 16 arguments. |
 | `E0504` | A message whose largest payload exceeds 65,535 bytes. |
 | `E0505` | An unreliable event that cannot fit in one unreliable packet. |

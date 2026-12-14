@@ -542,18 +542,21 @@ impl<'a> Parser<'a> {
 
     fn rate(&mut self) -> Parsed<Rate> {
         let Some(count) = self.eat(TokenKind::Integer) else {
-            return Err(self.unexpected("a rate such as `5/s` or `30/min`"));
+            return Err(self.unexpected("a rate such as `5/s`, `30/min` or `6/5s`"));
         };
         self.expect(TokenKind::Slash)?;
-        let unit = self.token().span;
-        let per = self.choice(
-            "`s` or `min`",
-            &[("s", RatePeriod::Second), ("min", RatePeriod::Minute)],
-        )?;
+        let period = self.token().span;
+        let period_ms = match self.eat(TokenKind::Duration) {
+            Some(token) => milliseconds(self.text_of(token.span)),
+            None => self.choice(
+                "`s`, `min` or a duration such as `5s`",
+                &[("s", 1_000), ("min", 60_000)],
+            )?,
+        };
         Ok(Rate {
             count: self.text_of(count.span).parse().unwrap_or(i64::MAX),
-            per,
-            span: count.span.to(unit),
+            period_ms,
+            span: count.span.to(period),
         })
     }
 }
@@ -678,7 +681,7 @@ mod tests {
             equip.properties[2].value,
             PropertyValue::Rate(Rate {
                 count: 5,
-                per: RatePeriod::Second,
+                period_ms: 1_000,
                 ..
             })
         ));

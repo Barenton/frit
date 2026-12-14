@@ -140,7 +140,8 @@ limit.
   [Limits](spec/runtime.md#limits) has the numbers, and `[budgets]` in
   `frit.toml` changes them.
 - A rate limiter written around a Zap callback can usually become a `rate` on
-  the message. Rates are per second or per minute.
+  the message. A rate is a count for a period of 1 second to 1 hour, such as
+  `rate: 6/5s`.
 - A client built from a different schema is refused at the handshake with
   `ProtocolMismatch`. Under Zap it would misread packets.
 - A value that does not fit the schema makes `Fire` throw on the sending side.

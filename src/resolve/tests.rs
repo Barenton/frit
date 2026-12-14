@@ -4,7 +4,7 @@ use crate::fs::MemoryFileSystem;
 use crate::loader;
 use crate::model::{ArrayLength, FloatKind, IntKind, Schema, Type, TypeId, TypeKind};
 use crate::source::Sources;
-use crate::syntax::ast::{Delivery, RatePeriod, Side};
+use crate::syntax::ast::{Delivery, Side};
 
 fn resolve_files(files: &[(&str, &str)]) -> (Option<Schema>, Vec<Diagnostic>) {
     let mut fs = MemoryFileSystem::new();
@@ -223,7 +223,7 @@ fn messages_take_their_defaults() {
     assert_eq!(alpha.delivery, Delivery::Reliable);
     assert!(alpha.arguments.is_empty());
     let rate = alpha.rate.expect("a rate");
-    assert_eq!((rate.count, rate.per), (30, RatePeriod::Minute));
+    assert_eq!((rate.count, rate.period_ms), (30, 60_000));
 
     let zed = &schema.messages[1];
     assert_eq!(zed.delivery, Delivery::Unreliable);
@@ -658,6 +658,24 @@ fn message_rules() {
         codes("namespace A\nevent E { from: client, rate: 10000/min }"),
         []
     );
+    for (rate, accepted) in [
+        ("6/5s", true),
+        ("1/1500ms", true),
+        ("1/3600s", true),
+        ("1/1s", true),
+        ("5/999ms", false),
+        ("5/0s", false),
+        ("1/3601s", false),
+    ] {
+        let found = codes(&format!(
+            "namespace A\nevent E {{ from: client, rate: {rate} }}"
+        ));
+        let expected: &[Code] = if accepted { &[] } else { &[Code::InvalidRate] };
+        assert_eq!(found, expected, "{rate}");
+    }
+    let schema = schema_of("namespace A\nevent E { from: client, rate: 6/5s }");
+    let rate = schema.messages[0].rate.unwrap();
+    assert_eq!((rate.count, rate.period_ms), (6, 5_000));
 
     assert_eq!(
         codes("namespace A\nevent E { from: server, batch: true }"),

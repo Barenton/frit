@@ -3,8 +3,8 @@
 use super::Resolver;
 use crate::diagnostics::{Code, Diagnostic};
 use crate::model::{
-    Field, IntKind, Message, Rate, Request, Returns, Type, MAX_ARGUMENTS, MAX_RATE, MAX_TIMEOUT_MS,
-    MIN_TIMEOUT_MS,
+    Field, IntKind, Message, Rate, Request, Returns, Type, MAX_ARGUMENTS, MAX_RATE,
+    MAX_RATE_PERIOD_MS, MAX_TIMEOUT_MS, MIN_RATE_PERIOD_MS, MIN_TIMEOUT_MS,
 };
 use crate::syntax::ast::{self, Delivery, MessageKind, PropertyValue, Side};
 
@@ -132,6 +132,15 @@ impl<'a> Resolver<'a> {
                 );
                 None
             }
+            Some(rate) if !(MIN_RATE_PERIOD_MS..=MAX_RATE_PERIOD_MS).contains(&rate.period_ms) => {
+                self.error(
+                    Code::InvalidRate,
+                    file,
+                    rate.span,
+                    "a rate's period is from 1 second to 1 hour".to_owned(),
+                );
+                None
+            }
             Some(rate) if from == Some(Side::Server) => {
                 self.push(
                     Diagnostic::at(
@@ -146,7 +155,7 @@ impl<'a> Resolver<'a> {
             }
             Some(rate) => Some(Rate {
                 count: rate.count as u32,
-                per: rate.per,
+                period_ms: rate.period_ms as u32,
             }),
         };
 

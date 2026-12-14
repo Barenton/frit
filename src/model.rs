@@ -4,7 +4,7 @@
 //! which file a declaration was written in.
 
 use crate::source::{FileId, Span};
-pub use crate::syntax::ast::{Delivery, RatePeriod, Side};
+pub use crate::syntax::ast::{Delivery, Side};
 
 /// The most levels a type can nest, counting each struct, union, array and optional.
 pub const MAX_NESTING: u32 = 32;
@@ -18,6 +18,8 @@ pub const MAX_NAMESPACES_USED: usize = 96;
 /// The largest length or count a bound can name.
 pub const MAX_LENGTH: u32 = 65_535;
 pub const MAX_RATE: i64 = 10_000;
+pub const MIN_RATE_PERIOD_MS: u64 = 1_000;
+pub const MAX_RATE_PERIOD_MS: u64 = 3_600_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TypeId(pub usize);
@@ -251,7 +253,8 @@ pub struct Alias {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rate {
     pub count: u32,
-    pub per: RatePeriod,
+    /// The period the count is for, and how long an empty bucket takes to fill.
+    pub period_ms: u32,
 }
 
 /// What a request's handler answers with.

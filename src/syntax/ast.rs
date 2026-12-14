@@ -217,12 +217,7 @@ pub enum Returns {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rate {
     pub count: i64,
-    pub per: RatePeriod,
+    /// The period the count is for, in milliseconds.
+    pub period_ms: u64,
     pub span: Span,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RatePeriod {
-    Second,
-    Minute,
 }

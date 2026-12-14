@@ -9,7 +9,7 @@ struct Item { id: u16, label: string(24), tags: Tags }
 event Buy {
     from: client,
     data: (id: u16, amount: u8(1..10)),
-    rate: 2/s,
+    rate: 2/4s,
 }
 
 event Stocked {

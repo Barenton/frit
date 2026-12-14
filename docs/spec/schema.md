@@ -71,7 +71,7 @@ property    = "from" ":" ( "client" | "server" )
             | "batch" ":" ( "true" | "false" )
             | "data" ":" tuple
             | "returns" ":" ( tuple | type )
-            | "rate" ":" integer "/" ( "s" | "min" )
+            | "rate" ":" integer "/" ( "s" | "min" | duration )
             | "timeout" ":" duration ;
 tuple       = "(" [ fields ] ")" ;
 
@@ -477,11 +477,14 @@ An argument that is left out is `nil`, so trailing optional arguments can be
 omitted and an optional argument in the middle is passed as `nil`. A listener
 is always called with the full declared number of arguments.
 
-The number in a `rate` is a whole number from 1 to 10,000.
+The number in a `rate` is a whole number from 1 to 10,000. Its period is `s`,
+`min`, or a duration from 1 second to 1 hour, as in `rate: 6/5s` or
+`rate: 1/1500ms`.
 
 `rate` is enforced on the server with a token bucket that holds one period's
-worth of tokens: `rate: 5/s` allows bursts of 5 and refills at 5 per second,
-and `rate: 30/min` allows bursts of 30. An event without a `rate` gets the
+worth of tokens and takes one period to fill: `rate: 5/s` allows bursts of 5
+and refills at 5 per second, `rate: 30/min` allows bursts of 30, and
+`rate: 6/5s` allows bursts of 6 and refills one token every 5/6 of a second. An event without a `rate` gets the
 project's default rate, [`budgets.event_rate`](project.md#configuration). Rates are policy. They are not part of the wire
 contract, and changing one does not change the protocol fingerprint.
 

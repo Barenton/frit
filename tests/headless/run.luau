@@ -46,7 +46,7 @@ expect(bought[1][2], 7, "its first argument")
 expect(bought[1][3], 3, "its second argument")
 expect(pcall(Client.Shop.Buy.Fire :: any, 7, 11), false, "a value out of range")
 
--- The event's rate is two a second.
+-- The event's rate is two every four seconds, so a token comes back every two.
 for _ = 1, 3 do
 	Client.Shop.Buy.Fire(1, 1)
 end
@@ -55,7 +55,11 @@ expect(#bought, 2, "messages within the rate")
 Memory.Step(1)
 Client.Shop.Buy.Fire(2, 2)
 Memory.Settle()
-expect(#bought, 3, "messages after a second")
+expect(#bought, 2, "messages after one second")
+Memory.Step(1)
+Client.Shop.Buy.Fire(2, 2)
+Memory.Settle()
+expect(#bought, 3, "messages after two seconds")
 
 -- A map to the client.
 local stocked: { [number]: number }? = nil

@@ -9,7 +9,7 @@ use super::parts::{self, Slice};
 use super::{requires, HEADER};
 use crate::config::Budgets;
 use crate::layout::{Extent, Layout, Limits};
-use crate::model::{Message, RatePeriod, Schema, Side};
+use crate::model::{Message, Schema, Side};
 
 const BUFFER: &str = "buffer";
 
@@ -1043,13 +1043,16 @@ fn routes_module(
             .iter()
             .map(|(id, message, _)| {
                 let (per_second, burst) = match message.rate {
-                    Some(rate) => match rate.per {
-                        RatePeriod::Second => (rate.count.to_string(), u64::from(rate.count)),
-                        RatePeriod::Minute => (
-                            format!("{:?}", f64::from(rate.count) / 60.0),
-                            u64::from(rate.count),
+                    Some(rate) if rate.period_ms == 1_000 => {
+                        (rate.count.to_string(), u64::from(rate.count))
+                    }
+                    Some(rate) => (
+                        format!(
+                            "{:?}",
+                            f64::from(rate.count) * 1_000.0 / f64::from(rate.period_ms)
                         ),
-                    },
+                        u64::from(rate.count),
+                    ),
                     None => (budgets.event_rate.to_string(), budgets.event_rate),
                 };
                 format!("[{id}] = {{ PerSecond = {per_second}, Burst = {burst} }}")

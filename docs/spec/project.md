@@ -300,7 +300,8 @@ is also where its event is in the generated modules: `Inventory.Equip` is
 `Network.Inventory.Equip` on both sides. A type is written as the schema
 language writes it, with aliases replaced by their targets, every bound filled
 in and declared types by their fully qualified names. `batch` says whether the
-event is held for the flush. `rate` is `null` for an event without one.
+event is held for the flush. `rate` is `null` for an event without one. Its `per` is `second`, `minute`, or
+another period as a duration, such as `5s` or `1500ms`.
 
 `kind` is `event` or `request`. A request has four more keys after `rate`:
 

@@ -7,9 +7,7 @@ use crate::config::Config;
 use crate::diagnostics::pretty_json;
 use crate::fingerprint::WIRE_VERSION;
 use crate::layout::{Layout, Limits};
-use crate::model::{
-    ArrayLength, Field, FloatKind, Origin, RatePeriod, Returns, Schema, Type, TypeKind,
-};
+use crate::model::{ArrayLength, Field, FloatKind, Origin, Returns, Schema, Type, TypeKind};
 use crate::source::Sources;
 
 pub const VERSION: u64 = 1;
@@ -101,9 +99,11 @@ pub fn render(contract: &Contract) -> String {
             let rate = message.rate.map(|rate| {
                 json!({
                     "count": rate.count,
-                    "per": match rate.per {
-                        RatePeriod::Second => "second",
-                        RatePeriod::Minute => "minute",
+                    "per": match rate.period_ms {
+                        1_000 => "second".to_owned(),
+                        60_000 => "minute".to_owned(),
+                        period if period % 1_000 == 0 => format!("{}s", period / 1_000),
+                        period => format!("{period}ms"),
                     },
                 })
             });

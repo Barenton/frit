@@ -96,7 +96,7 @@ codes! {
     ClassNameTaken = "E0415", "An Instance class with the name of a type declared in the same namespace.";
 
     PropertyNotAllowed = "E0501", "A property that this kind of message does not accept.";
-    InvalidRate = "E0502", "A rate outside 1 to 10,000, or on an event the server sends.";
+    InvalidRate = "E0502", "A rate outside 1 to 10,000, a period outside 1 second to 1 hour, or a rate on an event the server sends.";
     TooManyArguments = "E0503", "An event with more than 16 arguments.";
     PayloadTooLarge = "E0504", "A message whose largest payload exceeds 65,535 bytes.";
     UnreliableTooLarge = "E0505", "An unreliable event that cannot fit in one unreliable packet.";

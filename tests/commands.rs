@@ -340,6 +340,23 @@ fn stale_modules_are_deleted_and_other_files_are_kept() {
 }
 
 #[test]
+fn the_manifest_names_a_rate_by_its_period() {
+    for (rate, per) in [
+        ("5/s", "second"),
+        ("5/1s", "second"),
+        ("30/min", "minute"),
+        ("6/5s", "5s"),
+        ("1/1500ms", "1500ms"),
+    ] {
+        let fs = built(&format!(
+            "namespace Game\nevent Use {{ from: client, rate: {rate} }}\n"
+        ));
+        let manifest = fs.text("net/frit.manifest.json").unwrap();
+        assert!(manifest.contains(&format!("\"per\": \"{per}\"")), "{rate}");
+    }
+}
+
+#[test]
 fn a_build_without_its_manifest_still_replaces_its_modules() {
     let fs = built(MAIN);
     fs.remove(MANIFEST).unwrap();
