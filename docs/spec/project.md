@@ -304,8 +304,11 @@ change to the meaning of an existing key changes it.
 
 Frit overwrites and deletes only files it wrote. A file is Frit's own when
 the manifest on disk lists it in `outputs` and it lies inside one of the three
-output directories. Anything else in those directories belongs to the project
-and is left alone.
+output directories. A module in one of them that begins with the two lines
+every generated module begins with is also Frit's to overwrite, so that a
+project which does not keep the manifest can still build after its schema
+changes. Anything else in those directories belongs to the project and is
+left alone.
 
 - A generated module whose path is taken by a file that is not Frit's own,
   with different contents, is an error. Nothing is written.

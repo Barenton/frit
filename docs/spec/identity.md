@@ -32,7 +32,9 @@ next = 20
 The format is a subset of TOML with a fixed shape: the comment line, `version`
 and `next`, then the `[messages]` and `[retired]` tables, each sorted by ID in
 ascending numeric order, with one blank line between sections, LF line endings
-and a final newline. The compiler writes exactly this and nothing else, so the
+and a final newline. A file that differs from this only by CRLF line endings
+is treated as this, and is left as it is: Git writes those on Windows unless
+`.gitattributes` says otherwise. The compiler writes exactly this and nothing else, so the
 file's bytes depend only on its contents.
 
 `[messages]` maps each ID to the fully qualified name of a message in the
@@ -99,7 +101,11 @@ would see it.
 
 Two branches that each allocate an ID will usually pick the same one. Git
 reports a conflict in the lockfile, or the merged file ends up with one ID
-listed twice. To resolve it by hand:
+listed twice.
+
+When both entries are new messages, the short way is to take either
+branch's lockfile whole and run `frit build`: the message the file does not
+list gets the next ID. To resolve it by hand, or when one side retired an ID:
 
 1. Set `next` to the larger of the two branches' values.
 2. Keep both entries. Leave one at the contested ID, give the other the ID in

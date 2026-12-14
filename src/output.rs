@@ -4,7 +4,7 @@
 //! when the manifest on disk lists it.
 
 use crate::build::{read_text, Compiled};
-use crate::codegen;
+use crate::codegen::{self, HEADER};
 use crate::config::{self, Config};
 use crate::diagnostics::{Code, Diagnostic};
 use crate::fs::{self, EntryKind, FileSystem};
@@ -108,7 +108,11 @@ pub fn plan(
         }
         match read_text(fs, &file.path, diagnostics) {
             Some(Some(existing)) if existing == file.contents => {}
-            Some(Some(_)) if !managed.contains(&file.path) => {
+            // A module that starts as Frit's do is Frit's, with or without a manifest that
+            // says so. The manifest is build output and is lost with a cleaned checkout.
+            Some(Some(existing))
+                if !managed.contains(&file.path) && !existing.starts_with(HEADER) =>
+            {
                 diagnostics.push(
                     Diagnostic::in_path(
                         Code::OutputCollision,

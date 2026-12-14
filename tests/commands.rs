@@ -284,6 +284,36 @@ fn stale_modules_are_deleted_and_other_files_are_kept() {
 }
 
 #[test]
+fn a_build_without_its_manifest_still_replaces_its_modules() {
+    let fs = built(MAIN);
+    fs.remove(MANIFEST).unwrap();
+    fs.write(
+        "net/main.frit",
+        MAIN.replace("amount: u16", "amount: u32").as_bytes(),
+    )
+    .unwrap();
+    fs.take_writes();
+    let outcome = run(&fs, "build");
+    assert_eq!((outcome.code, outcome.err.as_str()), (0, ""));
+    assert!(fs.take_writes().contains(&MANIFEST.to_owned()));
+    assert_eq!(run(&fs, "verify").code, 0);
+}
+
+#[test]
+fn a_lockfile_with_crlf_line_endings_is_current() {
+    let fs = built(MAIN);
+    let canonical = fs.text(LOCKFILE).unwrap();
+    fs.write(LOCKFILE, canonical.replace('\n', "\r\n").as_bytes())
+        .unwrap();
+    fs.take_writes();
+    for command in ["check", "verify", "build --locked", "build"] {
+        let outcome = run(&fs, command);
+        assert_eq!((outcome.code, outcome.err.as_str()), (0, ""), "{command}");
+    }
+    assert_eq!(fs.take_writes(), Vec::<String>::new());
+}
+
+#[test]
 fn a_file_frit_did_not_write_is_never_overwritten() {
     let fs = project(MAIN).with(TYPES, "-- Mine.\n");
     let outcome = run(&fs, "build");

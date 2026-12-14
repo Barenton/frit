@@ -78,7 +78,10 @@ pub fn compile(
     let layout = Layout::new(&schema);
     let limits = layout::check(&schema, &layout, &config.limits, config_path, diagnostics)?;
 
-    let lockfile_on_disk = read_text(fs, &config.lockfile, diagnostics)?;
+    // Git on Windows checks text out with CRLF unless told not to. A lockfile that differs
+    // from the canonical one only in that is the canonical one.
+    let lockfile_on_disk =
+        read_text(fs, &config.lockfile, diagnostics)?.map(|text| text.replace("\r\n", "\n"));
     let previous = match &lockfile_on_disk {
         Some(text) => match lockfile::parse(text, &config.lockfile) {
             Ok(lockfile) => {
