@@ -79,8 +79,8 @@ fn the_schema_examples_build() {
         .collect();
     assert_eq!(
         examples.len(),
-        9,
-        "one in the README, four in the guide, three in the recipes and one for Zap"
+        10,
+        "one in the README, four in the guide, three in the recipes and two for Zap"
     );
 
     for example in examples {

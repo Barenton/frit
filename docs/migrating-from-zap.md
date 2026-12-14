@@ -131,7 +131,13 @@ limit.
 - A message sent before the handshake is refused with `NotReady`. On the
   server that means a player who has just joined: send their first state from
   `Network.OnPlayerReady`. On the client it means anything sent before
-  `StartAsync` returns.
+  `StartAsync` returns. Client code that does not start the network can wait
+  with `Network.WaitUntilReadyAsync(seconds)`, which gives up after the time
+  it is given.
+- The network starts once. `Start` and `StartAsync` throw when called again
+  or after `Destroy`, and nothing retries a startup that failed. Tests that
+  need a fresh network each time use the [test build](testing.md), or run in
+  a new server.
 - A message that arrives with no listener is dropped. It is not kept for a
   listener registered later.
 - The server limits every client message. One without a `rate` may arrive 60
@@ -151,7 +157,7 @@ limit.
 
 | Zap | In Frit |
 | --- | --- |
-| `unknown` | Left out on purpose. A value of any type cannot be bounded or checked. Use a union of the shapes that are sent, or `bytes` for data only the game understands. |
+| `unknown` | Left out on purpose. A value of any type cannot be bounded or checked. See [replacing `unknown`](#replacing-unknown). |
 | Unions without a tag, `(A \| B)` | Left out on purpose. Use a `union`. |
 | Server-to-client `funct` | Not implemented. Send an event each way. |
 | `call: Polling` and `Iter()` | Not implemented. Collect what a listener receives and read it in the loop. |
@@ -167,3 +173,41 @@ limit.
 "Left out on purpose" means the feature conflicts with something Frit
 promises: bounded messages, checked values, or generated code with no
 dependencies.
+
+## Replacing `unknown`
+
+A Zap field of type `unknown` goes through the engine's own serialization
+beside the packet, and the receiver gets whatever was sent. Frit has no such
+field, because the server could neither bound its size nor check it before a
+listener sees it. What replaces it depends on what the field carried:
+
+| The field carried | Use |
+| --- | --- |
+| One of a few known shapes | A `union` with a variant for each shape. |
+| A table whose keys are not known ahead | A declared `map` with a bound, such as `map<string(32), f64>(..64)`. |
+| An argument that is sometimes absent | An optional, `T?`. |
+| An Instance of any class | `Instance?`. |
+| Data only the game's own code reads, such as a saved blob | `bytes(n)`, written and read with the `buffer` library or a serializer the game already has. The bound still applies. |
+| Arguments forwarded for another system, such as an analytics event with any fields | A `union` of the events that exist. If the set is open, a map of names to a `union` of the value types that are allowed. |
+
+```text
+namespace Analytics
+
+union Value {
+    Number { value: f64 },
+    Text { value: string(64) },
+    Flag { value: bool },
+}
+
+type Fields = map<string(32), Value>(..16)
+
+event Report { from: client, data: (name: string(32), fields: Fields), rate: 10/s }
+```
+
+The work this asks for is naming what is sent. In return, a client cannot
+send the server a table of a million entries or a value of a type the
+listener does not expect.
+
+A field that cannot be given a shape can stay on a `RemoteEvent` of the
+game's own beside Frit. Nothing in Frit stops a game from having other
+remotes, and nothing in Frit protects them.
