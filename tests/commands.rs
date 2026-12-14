@@ -417,6 +417,70 @@ fn resolving_a_lockfile_keeps_every_id_of_the_named_side() {
     );
 }
 
+/// From a base of `A` and `B` with two retired IDs. Ours removed `B` and added `C`. Theirs
+/// added `D`, and added and removed `E`. Written as Git's `diff3` style writes it.
+const CONFLICT_WITH_HISTORY: &str = "# Written by frit. Commit this file.
+version = 1
+<<<<<<< HEAD
+next = 21
+||||||| 1f2e3d4
+next = 20
+=======
+next = 22
+>>>>>>> feature
+
+[messages]
+16 = \"Game.A\"
+<<<<<<< HEAD
+20 = \"Game.C\"
+||||||| 1f2e3d4
+17 = \"Game.B\"
+=======
+17 = \"Game.B\"
+20 = \"Game.D\"
+>>>>>>> feature
+
+[retired]
+<<<<<<< HEAD
+17 = \"Game.B\"
+18 = \"Game.Old\"
+19 = \"Game.Older\"
+||||||| 1f2e3d4
+18 = \"Game.Old\"
+19 = \"Game.Older\"
+=======
+18 = \"Game.Old\"
+19 = \"Game.Older\"
+21 = \"Game.E\"
+>>>>>>> feature
+";
+
+#[test]
+fn resolving_a_lockfile_keeps_what_both_branches_started_from() {
+    let schema = "namespace Game
+event A { from: client }
+event C { from: client }
+event D { from: client }
+";
+    let lockfile = |side: &str| {
+        let fs = project(schema).with(LOCKFILE, CONFLICT_WITH_HISTORY);
+        let outcome = run(&fs, &format!("build --resolve {side}"));
+        assert_eq!((outcome.code, outcome.err.as_str()), (0, ""), "{side}");
+        fs.text(LOCKFILE).unwrap()
+    };
+    // Either way `A` keeps 16, the two old tombstones stay, `B` is retired at its own ID,
+    // `E`'s ID is not handed out again, and the message that lost 20 gets a new ID.
+    for (side, kept, moved) in [("ours", "C", "D"), ("theirs", "D", "C")] {
+        assert_eq!(
+            lockfile(side),
+            format!(
+                "# Written by frit. Commit this file.\nversion = 1\nnext = 23\n\n[messages]\n16 = \"Game.A\"\n20 = \"Game.{kept}\"\n22 = \"Game.{moved}\"\n\n[retired]\n17 = \"Game.B\"\n18 = \"Game.Old\"\n19 = \"Game.Older\"\n21 = \"Game.E\"\n"
+            ),
+            "{side}"
+        );
+    }
+}
+
 #[test]
 fn a_manifest_in_conflict_is_still_the_builds_own() {
     let one = built(MAIN);
