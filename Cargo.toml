@@ -1,0 +1,20 @@
+[package]
+name = "frit"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+description = "A networking compiler for Roblox"
+publish = false
+
+[dependencies]
+# `preserve_order` keeps object keys in the order they were inserted, which the manifest and
+# the JSON diagnostics rely on to be byte-for-byte reproducible.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+toml = "0.8"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
