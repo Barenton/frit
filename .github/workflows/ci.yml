@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces the run of the one before. Runs on main finish.
+# A new push to a pull request replaces the run of the one before. A run on main shares
+# its group with nothing: a group holds one waiting run, and a second push to main would
+# otherwise cancel the first one's run while it waits.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -20,7 +22,10 @@ env:
 jobs:
   # A pull request's run checks the tree its merge would give. When main then gets exactly
   # that tree, by a fast-forward, the run on main has nothing new to check. The `passed`
-  # job records each tree that passed, and this one looks it up.
+  # job records the result for each tree as a status on the commit, and this one looks it
+  # up. Only the newest record counts, it has to be a pass for this exact tree, and it has
+  # to be recent, since the tools a run installs move on. Anything else, a lookup that
+  # fails included, means a full run.
   gate:
     runs-on: ubuntu-latest
     permissions:
@@ -36,10 +41,13 @@ jobs:
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           run=true
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses" \
-              --jq '[.[] | select(.context == "ci/tree" and .state == "success")][0].description // ""')
-            if [ "$verified" = "$tree" ]; then
-              echo "This tree passed as a pull request: $tree"
+            verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses" --jq '
+              [.[] | select(.context == "ci/tree")][0] |
+              select(. != null and .state == "success") |
+              select((.created_at | fromdate) > (now - 7 * 86400)) |
+              .description' || true)
+            if [ -n "$verified" ] && [ "$verified" = "$tree" ]; then
+              echo "This tree passed in an earlier run: $tree"
               run=false
             fi
           fi
@@ -129,5 +137,16 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
             -f state=success -f context=ci/tree -f description="${{ needs.gate.outputs.tree }}"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      # A later run of the same commit that fails takes the record back.
+      - name: Withdraw the record
+        if: >-
+          !success() && needs.gate.outputs.tree != '' &&
+          (github.event_name == 'push' ||
+            github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+            -f state=failure -f context=ci/tree -f description="${{ needs.gate.outputs.tree }}"
         env:
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}

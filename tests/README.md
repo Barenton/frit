@@ -18,10 +18,12 @@ cases take longest, and runs all of them on Linux and macOS.
 `.github/workflows/ci.yml` runs the tests on Linux, macOS and Windows,
 `rustfmt` and Clippy once, a build with the oldest supported toolchain, and
 the Luau checks below. A newer push to a pull request cancels the run of the
-one before. When a pull request's run passes, it records the tree it checked
-as a status on the commit. A push to `main` that brings exactly that tree, a
-fast-forward of an up-to-date pull request, finds the record and skips the
-checks. Any other push to `main` runs them all.
+one before. A run records the tree it checked and whether it passed as a
+status named `ci/tree` on the commit. A push to `main` that brings exactly
+that tree, a fast-forward of an up-to-date pull request, skips the checks
+when the newest record is a pass less than a week old. Any other push to
+`main` runs them all. `passed` is the job to require: it fails unless every
+job passed or the tree had its record.
 
 ## Fixtures
 
