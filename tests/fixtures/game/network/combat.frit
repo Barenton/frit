@@ -1,0 +1,36 @@
+import "./shared.frit"
+
+namespace Combat
+
+union Effect {
+    Heal { amount: u16 },
+    Damage { amount: u16, critical: bool, source: Shared.EntityId? },
+    Clear,
+}
+
+enum Stance { Idle, Guard }
+
+struct Snapshot {
+    entity: Shared.EntityId,
+    at: CFrame,
+    charge: f32(0..1),
+    stance: Stance,
+}
+
+event Hit {
+    from: client,
+    delivery: unreliable,
+    data: (target: Shared.EntityId, at: Vector3),
+    rate: 30/s,
+}
+
+event Applied {
+    from: server,
+    data: (target: Shared.EntityId, effects: Effect[1..8]),
+}
+
+event Moved {
+    from: server,
+    delivery: unreliable,
+    data: (snapshots: Snapshot[1..24]),
+}

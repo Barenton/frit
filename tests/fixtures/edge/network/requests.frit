@@ -1,0 +1,58 @@
+// Requests of every shape.
+namespace Calls
+
+struct Sum {
+    total: i32,
+    count: u8,
+}
+
+request Add {
+    from: client,
+    data: (a: i16, b: i16),
+    returns: i32,
+    rate: 10000/s,
+}
+
+// Neither arguments nor a value.
+request Ping {
+    from: client,
+    rate: 10000/s,
+}
+
+request Split {
+    from: client,
+    data: (text: string(0..32)),
+    returns: (head: string(0..32), tail: string(0..32)?),
+    timeout: 250ms,
+    rate: 10000/s,
+}
+
+request Find {
+    from: client,
+    data: (id: u32),
+    returns: Sum?,
+    rate: 10000/s,
+}
+
+request Wait {
+    from: client,
+    data: (seconds: f32(0..5)),
+    returns: u8,
+    timeout: 500ms,
+    rate: 10000/s,
+}
+
+// More arguments than a decoder returns without a table, one of them named like the call
+// number.
+request Many {
+    from: client,
+    data: (call: u8, a: u8, b: u8, c: u8),
+    returns: u8[0..8],
+    rate: 10000/s,
+}
+
+request Slow {
+    from: client,
+    returns: bool,
+    rate: 2/s,
+}

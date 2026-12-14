@@ -1,0 +1,23 @@
+{
+	"name": "frit-edge-fixture",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"Edge Shared": {
+				"$path": "src/shared"
+			}
+		},
+		"ServerScriptService": {
+			"EdgeServer": {
+				"$path": "src/server"
+			}
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"EdgeClient": {
+					"$path": "src/client"
+				}
+			}
+		}
+	}
+}

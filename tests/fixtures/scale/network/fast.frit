@@ -1,0 +1,15 @@
+// The unreliable events of this project, in a namespace small enough to stay whole.
+namespace Fast
+
+event Tick {
+    from: server,
+    delivery: unreliable,
+    data: (value: u16),
+}
+
+event Held {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (value: u16),
+}

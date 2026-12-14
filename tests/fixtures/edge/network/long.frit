@@ -1,0 +1,37 @@
+namespace AVeryLongNamespaceNameForFormatting
+
+enum AnEnumerationWithAVeryLongName {
+    TheFirstVariantWithALongName,
+    TheSecondVariantWithALongName,
+    TheThirdVariantWithALongName,
+}
+
+struct AStructureWithAVeryLongNameIndeed {
+    aFieldWithALongNameThatGoesOn: u32[0..8]?,
+    anotherFieldWithALongName: AnEnumerationWithAVeryLongName,
+    yetAnotherFieldWithALongName: f64(-1000000.5..1000000.5),
+    aTextFieldWithALongName: string(1..4000),
+}
+
+event AnEventWithAVeryLongNameIndeed {
+    from: client,
+    data: (theFirstArgumentWithALongName: AStructureWithAVeryLongNameIndeed, theSecondArgumentWithALongName: AStructureWithAVeryLongNameIndeed[0..4], theThirdArgumentWithALongName: Vector3?),
+}
+
+event AnotherEventWithAVeryLongNameIndeed {
+    from: server,
+    data: (theFirstArgumentWithALongName: AStructureWithAVeryLongNameIndeed, theSecondArgumentWithALongName: AStructureWithAVeryLongNameIndeed[0..4], theThirdArgumentWithALongName: Vector3?),
+}
+
+// The listener headers of these two are of the widths at which StyLua rewrites each of its
+// two layouts into the other: one argument on the client, and the player and one argument
+// on the server.
+event SkippedByTheFormatter {
+    from: server,
+    data: (direction: Vector3?),
+}
+
+event Nudge {
+    from: client,
+    data: (position: Vector3?),
+}

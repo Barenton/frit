@@ -1,0 +1,117 @@
+// Every type and every awkward name the generator has to cope with.
+import "./batched.frit"
+import "./long.frit"
+import "./oneway.frit"
+import "./relay.frit"
+import "./requests.frit"
+import "./signals.frit"
+
+namespace Edge
+
+enum Mode { Off, On, Auto }
+
+struct Inner {
+    a: u8,
+    b: i32(-5..5),
+    typeof: bool,
+    buffer: bytes(4..16),
+}
+
+union Shape {
+    Circle { radius: f32(0..) },
+    Box { size: Vector2, limit: u16 },
+    Empty,
+}
+
+struct Everything {
+    flag: bool,
+    small: i8,
+    medium: i16,
+    wide: u32,
+    precise: f64,
+    bounded: f64(-1.5..1.5),
+    ratio: f32,
+    name: string(1..300),
+    blob: bytes(1024),
+    at: Vector3,
+    plane: Vector2,
+    tint: Color3,
+    frame: CFrame,
+    mode: Mode,
+    inner: Inner,
+    shape: Shape,
+    maybe: Inner?,
+    list: u16[0..300],
+    grid: u8[3][2],
+    names: string(8)[0..4]?,
+    shapes: Shape[0..4],
+    modes: Mode[2]?,
+    offset: u8,
+    value: u8,
+    limit: u8,
+}
+
+event Send {
+    from: client,
+    data: (everything: Everything),
+}
+
+event Echo {
+    from: server,
+    data: (everything: Everything),
+}
+
+event Nothing {
+    from: client,
+    rate: 30/min,
+}
+
+event NothingBack {
+    from: server,
+    delivery: unreliable,
+}
+
+event Names {
+    from: client,
+    data: (b: u8, offset: u8, limit: u8, wire: u8, export: u8, player: u8, players: u8, listener: u8, reason: u8, frameEnd: u8, transport: u8, messages: u8, shared: u8, SCRATCH: u8),
+    rate: 10000/s,
+}
+
+event NamesBack {
+    from: server,
+    data: (player: u8, players: u8, reason: string?, frameEnd: u8, transport: Mode, messages: u8, shared: u8, SCRATCH: u8),
+}
+
+event Sparse {
+    from: client,
+    delivery: unreliable,
+    data: (first: u8, middle: Inner?, last: string(16)?),
+    rate: 30/min,
+}
+
+event SparseBack {
+    from: server,
+    delivery: unreliable,
+    data: (first: u8, middle: Inner?, last: string(16)?),
+}
+
+event Big {
+    from: client,
+    data: (payload: bytes(60000)),
+}
+
+event BigBack {
+    from: server,
+    data: (payload: bytes(60000)),
+}
+
+event Counted {
+    from: client,
+    data: (index: u32),
+    rate: 10000/s,
+}
+
+event CountedBack {
+    from: server,
+    data: (index: u32),
+}

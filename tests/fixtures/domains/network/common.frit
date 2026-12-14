@@ -1,0 +1,7 @@
+// Types that every domain of this project uses.
+namespace Common
+
+struct Who {
+    id: u32,
+    name: string(1..20),
+}

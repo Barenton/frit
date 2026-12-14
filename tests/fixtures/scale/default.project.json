@@ -1,0 +1,23 @@
+{
+	"name": "frit-scale-fixture",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"ScaleShared": {
+				"$path": "src/shared"
+			}
+		},
+		"ServerScriptService": {
+			"ScaleServer": {
+				"$path": "src/server"
+			}
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"ScaleClient": {
+					"$path": "src/client"
+				}
+			}
+		}
+	}
+}

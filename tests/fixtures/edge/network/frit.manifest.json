@@ -1,0 +1,1311 @@
+{
+  "version": 1,
+  "compiler": "0.1.0",
+  "wire_version": 2,
+  "fingerprint": "dd8f70208986dd9819f8d5200541e5d5",
+  "entry": "network/main.frit",
+  "lockfile": "network/frit.lock",
+  "sources": [
+    "network/batched.frit",
+    "network/long.frit",
+    "network/main.frit",
+    "network/oneway.frit",
+    "network/relay.frit",
+    "network/requests.frit",
+    "network/signals.frit"
+  ],
+  "runtime": {
+    "scope": "FritEdge",
+    "flush": "manual"
+  },
+  "limits": {
+    "unreliable_packet": 960,
+    "reliable_packet_to_server": 60006,
+    "reliable_packet_to_client": 65539,
+    "frames_to_server": 256,
+    "frames_to_client": 1024,
+    "decode_cost_to_server": 32768,
+    "decode_cost_to_client": 262144
+  },
+  "budgets": {
+    "packets_per_second": 120,
+    "bytes_per_second": 32768,
+    "messages_per_second": 240,
+    "decode_cost_per_second": 32768,
+    "instance_decode_cost_per_second": 1048576,
+    "event_rate": 60
+  },
+  "requests": {
+    "timeout_ms": 5000,
+    "pending": 80
+  },
+  "types": [
+    {
+      "name": "AVeryLongNamespaceNameForFormatting.AStructureWithAVeryLongNameIndeed",
+      "kind": "struct",
+      "source": "network/long.frit",
+      "fields": [
+        {
+          "name": "aFieldWithALongNameThatGoesOn",
+          "type": "u32[0..8]?"
+        },
+        {
+          "name": "anotherFieldWithALongName",
+          "type": "AVeryLongNamespaceNameForFormatting.AnEnumerationWithAVeryLongName"
+        },
+        {
+          "name": "yetAnotherFieldWithALongName",
+          "type": "f64(-1000000.5..1000000.5)"
+        },
+        {
+          "name": "aTextFieldWithALongName",
+          "type": "string(1..4000)"
+        }
+      ]
+    },
+    {
+      "name": "AVeryLongNamespaceNameForFormatting.AnEnumerationWithAVeryLongName",
+      "kind": "enum",
+      "source": "network/long.frit",
+      "variants": [
+        "TheFirstVariantWithALongName",
+        "TheSecondVariantWithALongName",
+        "TheThirdVariantWithALongName"
+      ]
+    },
+    {
+      "name": "Calls.Sum",
+      "kind": "struct",
+      "source": "network/requests.frit",
+      "fields": [
+        {
+          "name": "total",
+          "type": "i32"
+        },
+        {
+          "name": "count",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "Edge.Everything",
+      "kind": "struct",
+      "source": "network/main.frit",
+      "fields": [
+        {
+          "name": "flag",
+          "type": "bool"
+        },
+        {
+          "name": "small",
+          "type": "i8"
+        },
+        {
+          "name": "medium",
+          "type": "i16"
+        },
+        {
+          "name": "wide",
+          "type": "u32"
+        },
+        {
+          "name": "precise",
+          "type": "f64"
+        },
+        {
+          "name": "bounded",
+          "type": "f64(-1.5..1.5)"
+        },
+        {
+          "name": "ratio",
+          "type": "f32"
+        },
+        {
+          "name": "name",
+          "type": "string(1..300)"
+        },
+        {
+          "name": "blob",
+          "type": "bytes(0..1024)"
+        },
+        {
+          "name": "at",
+          "type": "Vector3"
+        },
+        {
+          "name": "plane",
+          "type": "Vector2"
+        },
+        {
+          "name": "tint",
+          "type": "Color3"
+        },
+        {
+          "name": "frame",
+          "type": "CFrame"
+        },
+        {
+          "name": "mode",
+          "type": "Edge.Mode"
+        },
+        {
+          "name": "inner",
+          "type": "Edge.Inner"
+        },
+        {
+          "name": "shape",
+          "type": "Edge.Shape"
+        },
+        {
+          "name": "maybe",
+          "type": "Edge.Inner?"
+        },
+        {
+          "name": "list",
+          "type": "u16[0..300]"
+        },
+        {
+          "name": "grid",
+          "type": "u8[3][2]"
+        },
+        {
+          "name": "names",
+          "type": "string(0..8)[0..4]?"
+        },
+        {
+          "name": "shapes",
+          "type": "Edge.Shape[0..4]"
+        },
+        {
+          "name": "modes",
+          "type": "Edge.Mode[2]?"
+        },
+        {
+          "name": "offset",
+          "type": "u8"
+        },
+        {
+          "name": "value",
+          "type": "u8"
+        },
+        {
+          "name": "limit",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "Edge.Inner",
+      "kind": "struct",
+      "source": "network/main.frit",
+      "fields": [
+        {
+          "name": "a",
+          "type": "u8"
+        },
+        {
+          "name": "b",
+          "type": "i32(-5..5)"
+        },
+        {
+          "name": "typeof",
+          "type": "bool"
+        },
+        {
+          "name": "buffer",
+          "type": "bytes(4..16)"
+        }
+      ]
+    },
+    {
+      "name": "Edge.Mode",
+      "kind": "enum",
+      "source": "network/main.frit",
+      "variants": [
+        "Off",
+        "On",
+        "Auto"
+      ]
+    },
+    {
+      "name": "Edge.Shape",
+      "kind": "union",
+      "source": "network/main.frit",
+      "variants": [
+        {
+          "name": "Circle",
+          "fields": [
+            {
+              "name": "radius",
+              "type": "f32(0..340282350000000000000000000000000000000)"
+            }
+          ]
+        },
+        {
+          "name": "Box",
+          "fields": [
+            {
+              "name": "size",
+              "type": "Vector2"
+            },
+            {
+              "name": "limit",
+              "type": "u16"
+            }
+          ]
+        },
+        {
+          "name": "Empty",
+          "fields": []
+        }
+      ]
+    },
+    {
+      "name": "Relay.Parcel",
+      "kind": "struct",
+      "source": "network/relay.frit",
+      "fields": [
+        {
+          "name": "id",
+          "type": "u8"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "id": 16,
+      "kind": "event",
+      "name": "AVeryLongNamespaceNameForFormatting.AnEventWithAVeryLongNameIndeed",
+      "source": "network/long.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "theFirstArgumentWithALongName",
+          "type": "AVeryLongNamespaceNameForFormatting.AStructureWithAVeryLongNameIndeed"
+        },
+        {
+          "name": "theSecondArgumentWithALongName",
+          "type": "AVeryLongNamespaceNameForFormatting.AStructureWithAVeryLongNameIndeed[0..4]"
+        },
+        {
+          "name": "theThirdArgumentWithALongName",
+          "type": "Vector3?"
+        }
+      ],
+      "payload_bytes": {
+        "min": 15,
+        "max": 20239
+      },
+      "decode_cost": {
+        "min": 7,
+        "max": 73
+      },
+      "rate": null
+    },
+    {
+      "id": 17,
+      "kind": "event",
+      "name": "AVeryLongNamespaceNameForFormatting.AnotherEventWithAVeryLongNameIndeed",
+      "source": "network/long.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "theFirstArgumentWithALongName",
+          "type": "AVeryLongNamespaceNameForFormatting.AStructureWithAVeryLongNameIndeed"
+        },
+        {
+          "name": "theSecondArgumentWithALongName",
+          "type": "AVeryLongNamespaceNameForFormatting.AStructureWithAVeryLongNameIndeed[0..4]"
+        },
+        {
+          "name": "theThirdArgumentWithALongName",
+          "type": "Vector3?"
+        }
+      ],
+      "payload_bytes": {
+        "min": 15,
+        "max": 20239
+      },
+      "decode_cost": {
+        "min": 7,
+        "max": 73
+      },
+      "rate": null
+    },
+    {
+      "id": 18,
+      "kind": "event",
+      "name": "Edge.Big",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "payload",
+          "type": "bytes(0..60000)"
+        }
+      ],
+      "payload_bytes": {
+        "min": 2,
+        "max": 60002
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null
+    },
+    {
+      "id": 19,
+      "kind": "event",
+      "name": "Edge.BigBack",
+      "source": "network/main.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "payload",
+          "type": "bytes(0..60000)"
+        }
+      ],
+      "payload_bytes": {
+        "min": 2,
+        "max": 60002
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null
+    },
+    {
+      "id": 20,
+      "kind": "event",
+      "name": "Edge.Echo",
+      "source": "network/main.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "everything",
+          "type": "Edge.Everything"
+        }
+      ],
+      "payload_bytes": {
+        "min": 108,
+        "max": 2159
+      },
+      "decode_cost": {
+        "min": 38,
+        "max": 365
+      },
+      "rate": null
+    },
+    {
+      "id": 21,
+      "kind": "event",
+      "name": "Edge.Names",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "b",
+          "type": "u8"
+        },
+        {
+          "name": "offset",
+          "type": "u8"
+        },
+        {
+          "name": "limit",
+          "type": "u8"
+        },
+        {
+          "name": "wire",
+          "type": "u8"
+        },
+        {
+          "name": "export",
+          "type": "u8"
+        },
+        {
+          "name": "player",
+          "type": "u8"
+        },
+        {
+          "name": "players",
+          "type": "u8"
+        },
+        {
+          "name": "listener",
+          "type": "u8"
+        },
+        {
+          "name": "reason",
+          "type": "u8"
+        },
+        {
+          "name": "frameEnd",
+          "type": "u8"
+        },
+        {
+          "name": "transport",
+          "type": "u8"
+        },
+        {
+          "name": "messages",
+          "type": "u8"
+        },
+        {
+          "name": "shared",
+          "type": "u8"
+        },
+        {
+          "name": "SCRATCH",
+          "type": "u8"
+        }
+      ],
+      "payload_bytes": {
+        "min": 14,
+        "max": 14
+      },
+      "decode_cost": {
+        "min": 14,
+        "max": 14
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      }
+    },
+    {
+      "id": 22,
+      "kind": "event",
+      "name": "Edge.NamesBack",
+      "source": "network/main.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "player",
+          "type": "u8"
+        },
+        {
+          "name": "players",
+          "type": "u8"
+        },
+        {
+          "name": "reason",
+          "type": "string(0..255)?"
+        },
+        {
+          "name": "frameEnd",
+          "type": "u8"
+        },
+        {
+          "name": "transport",
+          "type": "Edge.Mode"
+        },
+        {
+          "name": "messages",
+          "type": "u8"
+        },
+        {
+          "name": "shared",
+          "type": "u8"
+        },
+        {
+          "name": "SCRATCH",
+          "type": "u8"
+        }
+      ],
+      "payload_bytes": {
+        "min": 8,
+        "max": 264
+      },
+      "decode_cost": {
+        "min": 8,
+        "max": 9
+      },
+      "rate": null
+    },
+    {
+      "id": 23,
+      "kind": "event",
+      "name": "Edge.Nothing",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 0,
+        "max": 0
+      },
+      "decode_cost": {
+        "min": 0,
+        "max": 0
+      },
+      "rate": {
+        "count": 30,
+        "per": "minute"
+      }
+    },
+    {
+      "id": 24,
+      "kind": "event",
+      "name": "Edge.NothingBack",
+      "source": "network/main.frit",
+      "from": "server",
+      "delivery": "unreliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 0,
+        "max": 0
+      },
+      "decode_cost": {
+        "min": 0,
+        "max": 0
+      },
+      "rate": null
+    },
+    {
+      "id": 25,
+      "kind": "event",
+      "name": "Edge.Send",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "everything",
+          "type": "Edge.Everything"
+        }
+      ],
+      "payload_bytes": {
+        "min": 108,
+        "max": 2159
+      },
+      "decode_cost": {
+        "min": 38,
+        "max": 365
+      },
+      "rate": null
+    },
+    {
+      "id": 26,
+      "kind": "event",
+      "name": "Edge.Sparse",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "unreliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "first",
+          "type": "u8"
+        },
+        {
+          "name": "middle",
+          "type": "Edge.Inner?"
+        },
+        {
+          "name": "last",
+          "type": "string(0..16)?"
+        }
+      ],
+      "payload_bytes": {
+        "min": 3,
+        "max": 43
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 9
+      },
+      "rate": {
+        "count": 30,
+        "per": "minute"
+      }
+    },
+    {
+      "id": 27,
+      "kind": "event",
+      "name": "Edge.SparseBack",
+      "source": "network/main.frit",
+      "from": "server",
+      "delivery": "unreliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "first",
+          "type": "u8"
+        },
+        {
+          "name": "middle",
+          "type": "Edge.Inner?"
+        },
+        {
+          "name": "last",
+          "type": "string(0..16)?"
+        }
+      ],
+      "payload_bytes": {
+        "min": 3,
+        "max": 43
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 9
+      },
+      "rate": null
+    },
+    {
+      "id": 28,
+      "kind": "event",
+      "name": "Edge.Counted",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "index",
+          "type": "u32"
+        }
+      ],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      }
+    },
+    {
+      "id": 29,
+      "kind": "event",
+      "name": "Edge.CountedBack",
+      "source": "network/main.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "index",
+          "type": "u32"
+        }
+      ],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null
+    },
+    {
+      "id": 30,
+      "kind": "event",
+      "name": "OneWay.Note",
+      "source": "network/oneway.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "value",
+          "type": "u8"
+        }
+      ],
+      "payload_bytes": {
+        "min": 1,
+        "max": 1
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null
+    },
+    {
+      "id": 31,
+      "kind": "event",
+      "name": "Batched.Down",
+      "source": "network/batched.frit",
+      "from": "server",
+      "delivery": "unreliable",
+      "batch": true,
+      "arguments": [
+        {
+          "name": "value",
+          "type": "u16"
+        }
+      ],
+      "payload_bytes": {
+        "min": 2,
+        "max": 2
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null
+    },
+    {
+      "id": 32,
+      "kind": "event",
+      "name": "Batched.Up",
+      "source": "network/batched.frit",
+      "from": "client",
+      "delivery": "unreliable",
+      "batch": true,
+      "arguments": [
+        {
+          "name": "value",
+          "type": "u16"
+        }
+      ],
+      "payload_bytes": {
+        "min": 2,
+        "max": 2
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      }
+    },
+    {
+      "id": 33,
+      "kind": "event",
+      "name": "Batched.Wide",
+      "source": "network/batched.frit",
+      "from": "server",
+      "delivery": "unreliable",
+      "batch": true,
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string(0..400)"
+        }
+      ],
+      "payload_bytes": {
+        "min": 2,
+        "max": 402
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null
+    },
+    {
+      "id": 34,
+      "kind": "event",
+      "name": "AVeryLongNamespaceNameForFormatting.Nudge",
+      "source": "network/long.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "position",
+          "type": "Vector3?"
+        }
+      ],
+      "payload_bytes": {
+        "min": 1,
+        "max": 13
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 2
+      },
+      "rate": null
+    },
+    {
+      "id": 35,
+      "kind": "event",
+      "name": "AVeryLongNamespaceNameForFormatting.SkippedByTheFormatter",
+      "source": "network/long.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "direction",
+          "type": "Vector3?"
+        }
+      ],
+      "payload_bytes": {
+        "min": 1,
+        "max": 13
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 2
+      },
+      "rate": null
+    },
+    {
+      "id": 36,
+      "kind": "event",
+      "name": "Signals.Ping",
+      "source": "network/signals.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 0,
+        "max": 0
+      },
+      "decode_cost": {
+        "min": 0,
+        "max": 0
+      },
+      "rate": null
+    },
+    {
+      "id": 37,
+      "kind": "event",
+      "name": "Signals.Pong",
+      "source": "network/signals.frit",
+      "from": "server",
+      "delivery": "unreliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 0,
+        "max": 0
+      },
+      "decode_cost": {
+        "min": 0,
+        "max": 0
+      },
+      "rate": null
+    },
+    {
+      "id": 38,
+      "kind": "event",
+      "name": "Relay.Deliver",
+      "source": "network/relay.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "parcel",
+          "type": "Relay.Parcel"
+        }
+      ],
+      "payload_bytes": {
+        "min": 1,
+        "max": 1
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": null
+    },
+    {
+      "id": 39,
+      "kind": "event",
+      "name": "Relay.Delivered",
+      "source": "network/relay.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "parcel",
+          "type": "Relay.Parcel"
+        }
+      ],
+      "payload_bytes": {
+        "min": 1,
+        "max": 1
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": null
+    },
+    {
+      "id": 40,
+      "kind": "event",
+      "name": "Batched.Named",
+      "source": "network/batched.frit",
+      "from": "server",
+      "delivery": "unreliable",
+      "batch": true,
+      "arguments": [
+        {
+          "name": "buffer",
+          "type": "u16"
+        },
+        {
+          "name": "math",
+          "type": "u8[0..4]"
+        },
+        {
+          "name": "pair",
+          "type": "u8[2..2]"
+        }
+      ],
+      "payload_bytes": {
+        "min": 6,
+        "max": 10
+      },
+      "decode_cost": {
+        "min": 5,
+        "max": 9
+      },
+      "rate": null
+    },
+    {
+      "id": 41,
+      "kind": "request",
+      "name": "Calls.Add",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "a",
+          "type": "i16"
+        },
+        {
+          "name": "b",
+          "type": "i16"
+        }
+      ],
+      "payload_bytes": {
+        "min": 8,
+        "max": 8
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 3
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": "i32",
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 9
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 3
+      }
+    },
+    {
+      "id": 42,
+      "kind": "request",
+      "name": "Calls.Find",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "id",
+          "type": "u32"
+        }
+      ],
+      "payload_bytes": {
+        "min": 8,
+        "max": 8
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": "Calls.Sum?",
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 11
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 6
+      }
+    },
+    {
+      "id": 43,
+      "kind": "request",
+      "name": "Calls.Many",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "call",
+          "type": "u8"
+        },
+        {
+          "name": "a",
+          "type": "u8"
+        },
+        {
+          "name": "b",
+          "type": "u8"
+        },
+        {
+          "name": "c",
+          "type": "u8"
+        }
+      ],
+      "payload_bytes": {
+        "min": 8,
+        "max": 8
+      },
+      "decode_cost": {
+        "min": 5,
+        "max": 5
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": "u8[0..8]",
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 14
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 11
+      }
+    },
+    {
+      "id": 44,
+      "kind": "request",
+      "name": "Calls.Ping",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": null,
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 5
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 2
+      }
+    },
+    {
+      "id": 45,
+      "kind": "request",
+      "name": "Calls.Slow",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": {
+        "count": 2,
+        "per": "second"
+      },
+      "returns": "bool",
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 6
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 3
+      }
+    },
+    {
+      "id": 46,
+      "kind": "request",
+      "name": "Calls.Split",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "text",
+          "type": "string(0..32)"
+        }
+      ],
+      "payload_bytes": {
+        "min": 5,
+        "max": 37
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": [
+        {
+          "name": "head",
+          "type": "string(0..32)"
+        },
+        {
+          "name": "tail",
+          "type": "string(0..32)?"
+        }
+      ],
+      "timeout_ms": 250,
+      "reply_bytes": {
+        "min": 5,
+        "max": 72
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 6
+      }
+    },
+    {
+      "id": 47,
+      "kind": "request",
+      "name": "Calls.Wait",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "seconds",
+          "type": "f32(0..5)"
+        }
+      ],
+      "payload_bytes": {
+        "min": 8,
+        "max": 8
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": "u8",
+      "timeout_ms": 500,
+      "reply_bytes": {
+        "min": 5,
+        "max": 6
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 3
+      }
+    }
+  ],
+  "outputs": [
+    "src/client/network/AVeryLongNamespaceNameForFormatting.luau",
+    "src/client/network/Batched.luau",
+    "src/client/network/Calls.luau",
+    "src/client/network/Edge.luau",
+    "src/client/network/OneWay.luau",
+    "src/client/network/Relay.luau",
+    "src/client/network/Routes.luau",
+    "src/client/network/Signals.luau",
+    "src/client/network/Transport.luau",
+    "src/client/network/init.luau",
+    "src/server/network/AVeryLongNamespaceNameForFormatting.luau",
+    "src/server/network/Batched.luau",
+    "src/server/network/Calls.luau",
+    "src/server/network/Edge.luau",
+    "src/server/network/OneWay.luau",
+    "src/server/network/Relay.luau",
+    "src/server/network/Routes.luau",
+    "src/server/network/Signals.luau",
+    "src/server/network/Transport.luau",
+    "src/server/network/init.luau",
+    "src/shared/network/Codecs/AVeryLongNamespaceNameForFormatting.luau",
+    "src/shared/network/Codecs/Calls.luau",
+    "src/shared/network/Codecs/Edge.luau",
+    "src/shared/network/Codecs/Relay.luau",
+    "src/shared/network/Messages/AVeryLongNamespaceNameForFormatting.luau",
+    "src/shared/network/Messages/Batched.luau",
+    "src/shared/network/Messages/Calls.luau",
+    "src/shared/network/Messages/Edge.luau",
+    "src/shared/network/Messages/OneWay.luau",
+    "src/shared/network/Messages/Relay.luau",
+    "src/shared/network/Messages/Signals.luau",
+    "src/shared/network/Protocol.luau",
+    "src/shared/network/Runtime/Batch.luau",
+    "src/shared/network/Runtime/Bucket.luau",
+    "src/shared/network/Runtime/Dispatch.luau",
+    "src/shared/network/Runtime/Outbox.luau",
+    "src/shared/network/Runtime/Report.luau",
+    "src/shared/network/Runtime/Wire.luau",
+    "src/shared/network/Types/AVeryLongNamespaceNameForFormatting.luau",
+    "src/shared/network/Types/Calls.luau",
+    "src/shared/network/Types/Edge.luau",
+    "src/shared/network/Types/Relay.luau"
+  ]
+}

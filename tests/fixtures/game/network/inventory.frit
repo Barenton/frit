@@ -1,0 +1,34 @@
+import "./shared.frit"
+
+namespace Inventory
+
+struct Item {
+    stack: Shared.Stack,
+    rarity: Shared.Rarity,
+    label: string(32)?,
+    tint: Color3,
+}
+
+type Slot = u8(0..35)
+
+event Equip {
+    from: client,
+    data: (slot: Slot),
+    rate: 5/s,
+}
+
+event Updated {
+    from: server,
+    data: (items: Item[0..36]),
+}
+
+event Dropped {
+    from: server,
+    data: (slot: Slot, at: Vector3),
+}
+
+request GetItems {
+    from: client,
+    returns: Item[0..36],
+    timeout: 5s,
+}

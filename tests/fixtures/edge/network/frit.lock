@@ -1,0 +1,39 @@
+# Written by frit. Commit this file.
+version = 1
+next = 48
+
+[messages]
+16 = "AVeryLongNamespaceNameForFormatting.AnEventWithAVeryLongNameIndeed"
+17 = "AVeryLongNamespaceNameForFormatting.AnotherEventWithAVeryLongNameIndeed"
+18 = "Edge.Big"
+19 = "Edge.BigBack"
+20 = "Edge.Echo"
+21 = "Edge.Names"
+22 = "Edge.NamesBack"
+23 = "Edge.Nothing"
+24 = "Edge.NothingBack"
+25 = "Edge.Send"
+26 = "Edge.Sparse"
+27 = "Edge.SparseBack"
+28 = "Edge.Counted"
+29 = "Edge.CountedBack"
+30 = "OneWay.Note"
+31 = "Batched.Down"
+32 = "Batched.Up"
+33 = "Batched.Wide"
+34 = "AVeryLongNamespaceNameForFormatting.Nudge"
+35 = "AVeryLongNamespaceNameForFormatting.SkippedByTheFormatter"
+36 = "Signals.Ping"
+37 = "Signals.Pong"
+38 = "Relay.Deliver"
+39 = "Relay.Delivered"
+40 = "Batched.Named"
+41 = "Calls.Add"
+42 = "Calls.Find"
+43 = "Calls.Many"
+44 = "Calls.Ping"
+45 = "Calls.Slow"
+46 = "Calls.Split"
+47 = "Calls.Wait"
+
+[retired]

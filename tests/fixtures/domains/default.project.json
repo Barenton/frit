@@ -1,0 +1,23 @@
+{
+	"name": "frit-domains-fixture",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"DomainsShared": {
+				"$path": "src/shared"
+			}
+		},
+		"ServerScriptService": {
+			"DomainsServer": {
+				"$path": "src/server"
+			}
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"DomainsClient": {
+					"$path": "src/client"
+				}
+			}
+		}
+	}
+}

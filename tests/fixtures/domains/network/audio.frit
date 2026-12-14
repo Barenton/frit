@@ -1,0 +1,68 @@
+import "./common.frit"
+
+namespace Audio
+
+enum State { Open, Locked, Done }
+
+struct Entry {
+    id: u32,
+    amount: u16(1..999),
+    note: string(0..40)?,
+}
+
+union Change {
+    Added { entry: Entry },
+    Removed { id: u32 },
+    Cleared,
+}
+
+event Select0 { from: client, data: (id: u32), rate: 20/s }
+event Listed0 { from: server, data: (entries: Entry[0..16]) }
+event Aim0 { from: client, delivery: unreliable, data: (at: Vector3, yaw: f32), rate: 60/s }
+event Placed0 { from: server, delivery: unreliable, batch: true, data: (id: u16, at: CFrame) }
+event Changed0 { from: server, data: (state: State, change: Change) }
+event Said0 { from: client, data: (text: string(1..120)), rate: 2/s }
+event Scored0 { from: server, data: (who: Common.Who, values: f32(0..1)[4]) }
+event Poked0 { from: client }
+event Blob0 { from: server, data: (payload: bytes(0..512), flag: bool, color: Color3) }
+event Picked0 { from: client, data: (pick: State?, count: u8(1..10), at: Vector2) }
+event Select1 { from: client, data: (id: u32), rate: 20/s }
+event Listed1 { from: server, data: (entries: Entry[0..16]) }
+event Aim1 { from: client, delivery: unreliable, data: (at: Vector3, yaw: f32), rate: 60/s }
+event Placed1 { from: server, delivery: unreliable, batch: true, data: (id: u16, at: CFrame) }
+event Changed1 { from: server, data: (state: State, change: Change) }
+event Said1 { from: client, data: (text: string(1..120)), rate: 2/s }
+event Scored1 { from: server, data: (who: Common.Who, values: f32(0..1)[4]) }
+event Poked1 { from: client }
+event Blob1 { from: server, data: (payload: bytes(0..512), flag: bool, color: Color3) }
+event Picked1 { from: client, data: (pick: State?, count: u8(1..10), at: Vector2) }
+event Select2 { from: client, data: (id: u32), rate: 20/s }
+event Listed2 { from: server, data: (entries: Entry[0..16]) }
+event Aim2 { from: client, delivery: unreliable, data: (at: Vector3, yaw: f32), rate: 60/s }
+event Placed2 { from: server, delivery: unreliable, batch: true, data: (id: u16, at: CFrame) }
+event Changed2 { from: server, data: (state: State, change: Change) }
+event Said2 { from: client, data: (text: string(1..120)), rate: 2/s }
+event Scored2 { from: server, data: (who: Common.Who, values: f32(0..1)[4]) }
+event Poked2 { from: client }
+event Blob2 { from: server, data: (payload: bytes(0..512), flag: bool, color: Color3) }
+event Picked2 { from: client, data: (pick: State?, count: u8(1..10), at: Vector2) }
+event Select3 { from: client, data: (id: u32), rate: 20/s }
+event Listed3 { from: server, data: (entries: Entry[0..16]) }
+event Aim3 { from: client, delivery: unreliable, data: (at: Vector3, yaw: f32), rate: 60/s }
+event Placed3 { from: server, delivery: unreliable, batch: true, data: (id: u16, at: CFrame) }
+event Changed3 { from: server, data: (state: State, change: Change) }
+event Said3 { from: client, data: (text: string(1..120)), rate: 2/s }
+event Scored3 { from: server, data: (who: Common.Who, values: f32(0..1)[4]) }
+event Poked3 { from: client }
+event Blob3 { from: server, data: (payload: bytes(0..512), flag: bool, color: Color3) }
+event Picked3 { from: client, data: (pick: State?, count: u8(1..10), at: Vector2) }
+event Select4 { from: client, data: (id: u32), rate: 20/s }
+event Listed4 { from: server, data: (entries: Entry[0..16]) }
+event Aim4 { from: client, delivery: unreliable, data: (at: Vector3, yaw: f32), rate: 60/s }
+event Placed4 { from: server, delivery: unreliable, batch: true, data: (id: u16, at: CFrame) }
+event Changed4 { from: server, data: (state: State, change: Change) }
+event Said4 { from: client, data: (text: string(1..120)), rate: 2/s }
+event Scored4 { from: server, data: (who: Common.Who, values: f32(0..1)[4]) }
+event Poked4 { from: client }
+event Blob4 { from: server, data: (payload: bytes(0..512), flag: bool, color: Color3) }
+event Picked4 { from: client, data: (pick: State?, count: u8(1..10), at: Vector2) }

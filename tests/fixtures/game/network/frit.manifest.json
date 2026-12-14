@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "compiler": "0.1.0",
+  "wire_version": 2,
+  "fingerprint": "5ecf7a0440ebc05d76c2da9523b9496d",
+  "entry": "network/main.frit",
+  "lockfile": "network/frit.lock",
+  "sources": [
+    "network/combat.frit",
+    "network/inventory.frit",
+    "network/main.frit",
+    "network/shared.frit"
+  ],
+  "runtime": {
+    "scope": "Frit",
+    "flush": "automatic"
+  },
+  "limits": {
+    "unreliable_packet": 960,
+    "reliable_packet_to_server": 16384,
+    "reliable_packet_to_client": 65539,
+    "frames_to_server": 256,
+    "frames_to_client": 1024,
+    "decode_cost_to_server": 32768,
+    "decode_cost_to_client": 262144
+  },
+  "budgets": {
+    "packets_per_second": 120,
+    "bytes_per_second": 32768,
+    "messages_per_second": 240,
+    "decode_cost_per_second": 32768,
+    "instance_decode_cost_per_second": 1048576,
+    "event_rate": 60
+  },
+  "requests": {
+    "timeout_ms": 5000,
+    "pending": 64
+  },
+  "types": [
+    {
+      "name": "Combat.Effect",
+      "kind": "union",
+      "source": "network/combat.frit",
+      "variants": [
+        {
+          "name": "Heal",
+          "fields": [
+            {
+              "name": "amount",
+              "type": "u16"
+            }
+          ]
+        },
+        {
+          "name": "Damage",
+          "fields": [
+            {
+              "name": "amount",
+              "type": "u16"
+            },
+            {
+              "name": "critical",
+              "type": "bool"
+            },
+            {
+              "name": "source",
+              "type": "u16?"
+            }
+          ]
+        },
+        {
+          "name": "Clear",
+          "fields": []
+        }
+      ]
+    },
+    {
+      "name": "Combat.Snapshot",
+      "kind": "struct",
+      "source": "network/combat.frit",
+      "fields": [
+        {
+          "name": "entity",
+          "type": "u16"
+        },
+        {
+          "name": "at",
+          "type": "CFrame"
+        },
+        {
+          "name": "charge",
+          "type": "f32(0..1)"
+        },
+        {
+          "name": "stance",
+          "type": "Combat.Stance"
+        }
+      ]
+    },
+    {
+      "name": "Combat.Stance",
+      "kind": "enum",
+      "source": "network/combat.frit",
+      "variants": [
+        "Idle",
+        "Guard"
+      ]
+    },
+    {
+      "name": "Inventory.Item",
+      "kind": "struct",
+      "source": "network/inventory.frit",
+      "fields": [
+        {
+          "name": "stack",
+          "type": "Shared.Stack"
+        },
+        {
+          "name": "rarity",
+          "type": "Shared.Rarity"
+        },
+        {
+          "name": "label",
+          "type": "string(0..32)?"
+        },
+        {
+          "name": "tint",
+          "type": "Color3"
+        }
+      ]
+    },
+    {
+      "name": "Shared.Rarity",
+      "kind": "enum",
+      "source": "network/shared.frit",
+      "variants": [
+        "Common",
+        "Rare",
+        "Epic",
+        "Legendary"
+      ]
+    },
+    {
+      "name": "Shared.Stack",
+      "kind": "struct",
+      "source": "network/shared.frit",
+      "fields": [
+        {
+          "name": "item",
+          "type": "u32"
+        },
+        {
+          "name": "amount",
+          "type": "u16(1..999)"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "id": 16,
+      "kind": "event",
+      "name": "Combat.Applied",
+      "source": "network/combat.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "target",
+          "type": "u16"
+        },
+        {
+          "name": "effects",
+          "type": "Combat.Effect[1..8]"
+        }
+      ],
+      "payload_bytes": {
+        "min": 4,
+        "max": 59
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 42
+      },
+      "rate": null
+    },
+    {
+      "id": 17,
+      "kind": "event",
+      "name": "Combat.Hit",
+      "source": "network/combat.frit",
+      "from": "client",
+      "delivery": "unreliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "target",
+          "type": "u16"
+        },
+        {
+          "name": "at",
+          "type": "Vector3"
+        }
+      ],
+      "payload_bytes": {
+        "min": 14,
+        "max": 14
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": {
+        "count": 30,
+        "per": "second"
+      }
+    },
+    {
+      "id": 18,
+      "kind": "event",
+      "name": "Combat.Moved",
+      "source": "network/combat.frit",
+      "from": "server",
+      "delivery": "unreliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "snapshots",
+          "type": "Combat.Snapshot[1..24]"
+        }
+      ],
+      "payload_bytes": {
+        "min": 32,
+        "max": 745
+      },
+      "decode_cost": {
+        "min": 6,
+        "max": 121
+      },
+      "rate": null
+    },
+    {
+      "id": 19,
+      "kind": "event",
+      "name": "Inventory.Dropped",
+      "source": "network/inventory.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "slot",
+          "type": "u8(0..35)"
+        },
+        {
+          "name": "at",
+          "type": "Vector3"
+        }
+      ],
+      "payload_bytes": {
+        "min": 13,
+        "max": 13
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": null
+    },
+    {
+      "id": 20,
+      "kind": "event",
+      "name": "Inventory.Equip",
+      "source": "network/inventory.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "slot",
+          "type": "u8(0..35)"
+        }
+      ],
+      "payload_bytes": {
+        "min": 1,
+        "max": 1
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": {
+        "count": 5,
+        "per": "second"
+      }
+    },
+    {
+      "id": 21,
+      "kind": "event",
+      "name": "Inventory.Updated",
+      "source": "network/inventory.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "items",
+          "type": "Inventory.Item[0..36]"
+        }
+      ],
+      "payload_bytes": {
+        "min": 1,
+        "max": 1585
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 289
+      },
+      "rate": null
+    },
+    {
+      "id": 22,
+      "kind": "request",
+      "name": "Inventory.GetItems",
+      "source": "network/inventory.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null,
+      "returns": "Inventory.Item[0..36]",
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 1590
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 291
+      }
+    }
+  ],
+  "outputs": [
+    "src/client/network/Combat.luau",
+    "src/client/network/Inventory.luau",
+    "src/client/network/Routes.luau",
+    "src/client/network/Transport.luau",
+    "src/client/network/init.luau",
+    "src/server/network/Combat.luau",
+    "src/server/network/Inventory.luau",
+    "src/server/network/Routes.luau",
+    "src/server/network/Transport.luau",
+    "src/server/network/init.luau",
+    "src/shared/network/Codecs/Combat.luau",
+    "src/shared/network/Codecs/Inventory.luau",
+    "src/shared/network/Codecs/Shared.luau",
+    "src/shared/network/Messages/Combat.luau",
+    "src/shared/network/Messages/Inventory.luau",
+    "src/shared/network/Protocol.luau",
+    "src/shared/network/Runtime/Batch.luau",
+    "src/shared/network/Runtime/Bucket.luau",
+    "src/shared/network/Runtime/Dispatch.luau",
+    "src/shared/network/Runtime/Outbox.luau",
+    "src/shared/network/Runtime/Report.luau",
+    "src/shared/network/Runtime/Wire.luau",
+    "src/shared/network/Types/Combat.luau",
+    "src/shared/network/Types/Inventory.luau",
+    "src/shared/network/Types/Shared.luau"
+  ]
+}

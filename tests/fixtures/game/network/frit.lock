@@ -1,0 +1,14 @@
+# Written by frit. Commit this file.
+version = 1
+next = 23
+
+[messages]
+16 = "Combat.Applied"
+17 = "Combat.Hit"
+18 = "Combat.Moved"
+19 = "Inventory.Dropped"
+20 = "Inventory.Equip"
+21 = "Inventory.Updated"
+22 = "Inventory.GetItems"
+
+[retired]

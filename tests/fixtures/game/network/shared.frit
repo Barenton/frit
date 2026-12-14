@@ -1,0 +1,10 @@
+namespace Shared
+
+type EntityId = u16
+
+enum Rarity { Common, Rare, Epic, Legendary }
+
+struct Stack {
+    item: u32,
+    amount: u16(1..999),
+}

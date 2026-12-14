@@ -1,0 +1,11 @@
+// A namespace whose events carry no data, so its messages module reads and writes nothing.
+namespace Signals
+
+event Ping {
+    from: client,
+}
+
+event Pong {
+    from: server,
+    delivery: unreliable,
+}

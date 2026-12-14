@@ -1,0 +1,3 @@
+// The entry file only pulls the namespaces in.
+import "./inventory.frit"
+import "./combat.frit"

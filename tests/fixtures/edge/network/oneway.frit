@@ -1,0 +1,8 @@
+// A namespace whose events all go one way, so one side only listens and the other only
+// sends.
+namespace OneWay
+
+event Note {
+    from: client,
+    data: (value: u8),
+}

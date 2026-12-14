@@ -1,0 +1,17 @@
+// A namespace whose events only hand declared types to their codecs, so its messages module
+// has no use for the wire module.
+namespace Relay
+
+struct Parcel {
+    id: u8,
+}
+
+event Deliver {
+    from: client,
+    data: (parcel: Parcel),
+}
+
+event Delivered {
+    from: server,
+    data: (parcel: Parcel),
+}

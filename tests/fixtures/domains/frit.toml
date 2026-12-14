@@ -1,0 +1,10 @@
+entry = "network/main.frit"
+
+[output]
+shared = "src/shared/network"
+server = "src/server/network"
+client = "src/client/network"
+shared_instance = "ReplicatedStorage.DomainsShared.network"
+
+[runtime]
+scope = "FritDomains"

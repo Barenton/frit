@@ -1,0 +1,80 @@
+# Tests
+
+`cargo test` runs the compiler's tests: the unit tests beside each stage, the
+commands against an in-memory file system (`commands.rs`), the fixture
+projects (`fixture.rs`), the specification's identity example
+(`identity.rs`), the schema examples in the README, the guide and the recipes
+(`docs.rs`), a few thousand builds of fixtures with one file damaged
+(`mutation.rs`) and two hundred schemas of generated shapes (`shapes.rs`).
+None of them run Luau.
+
+## Fixtures
+
+Each directory under `fixtures/` is a Frit project.
+
+| Fixture | What it is for |
+| --- | --- |
+| `game` | An ordinary schema with a few namespaces. Its output is committed. |
+| `edge` | Every type, names that collide with the generator's own, names long enough to need every line-breaking rule, and namespaces whose events all go one way, carry no data or only pass declared types on, and requests of every shape. Its output is committed. |
+| `scale` | A namespace of 1,002 events, which is generated in parts, enough messages for the protocol index and the routes to be split too, more types than a Luau scope can hold as locals, and a struct at the field limit. Its output is large and is not committed. |
+| `domains` | A thousand events of mixed shapes in twenty namespaces, one to a file, the way a large game divides its schema. Its output is not committed. |
+
+`fixture.rs` fails when committed output is out of date. After a deliberate
+change to the generator, run `frit build` in `fixtures/game` and
+`fixtures/edge` and commit the result. StyLua, Selene and Luau's type checker
+under both solvers should accept the output unchanged:
+
+```sh
+stylua --check tests/fixtures runtime
+selene tests/fixtures runtime
+sh tests/typecheck.sh
+```
+
+`shapes.rs` leaves what it builds in `target/tmp/shapes`: its random schemas,
+and one written by hand with names of the greatest length the layout is
+tested for. Run it and then the two linters on that directory to check the
+generator's layout rules on names and signatures the fixtures do not have:
+
+```sh
+cargo test --test shapes
+stylua --check target/tmp/shapes
+selene target/tmp/shapes
+```
+
+`typecheck.sh` runs Luau's type checker, under both solvers, on the four
+fixtures' output, on the Studio test project and on the project the
+[guide](../docs/guide.md) builds, with the guide's Luau examples as its
+scripts. The [recipes](../docs/recipes.md) are checked the same way. It
+downloads a Roblox definitions file unless `ROBLOX_DEFINITIONS`
+names one.
+
+## Studio tests
+
+The generated modules and the runtime are tested in Roblox Studio, because
+remotes, players and the engine's limits only exist there. `studio/` is a Rojo
+project that maps the four fixtures into one place with the test scripts.
+
+```sh
+cargo build
+(cd tests/fixtures/scale && ../../../target/debug/frit build)
+(cd tests/fixtures/domains && ../../../target/debug/frit build)
+rojo build tests/studio/default.project.json -o frit-tests.rbxl
+```
+
+Open the place in Studio and run this from the command bar, which starts a
+server and two clients and returns the results as JSON:
+
+```luau
+print(game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { Clients = 2 }))
+```
+
+Playing the place by hand runs the same cases with one client, apart from the
+ones that need a second. Either way each case prints a `[FritTest]` line, and
+the last line counts passes and failures. A run takes about half a minute.
+
+The server script runs the cases in `studio/src/server/Cases`. A client does
+nothing on its own: it answers the steps the server asks for, which are in
+`studio/src/client/Steps.luau`.
+
+A pass here is evidence about one Studio version. It says nothing about a live
+server.
