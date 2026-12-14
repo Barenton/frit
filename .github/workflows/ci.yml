@@ -43,6 +43,7 @@ jobs:
       # The first two build output that is not committed, and the linters should see it
       # too.
       - run: sh tests/typecheck.sh
+      - run: sh tests/headless.sh
       - run: cargo test --test shapes
-      - run: stylua --check runtime tests/fixtures tests/studio bench/src target/tmp/shapes
-      - run: selene runtime tests/fixtures tests/studio bench/src target/tmp/shapes
+      - run: stylua --check runtime tests/fixtures tests/studio tests/headless bench/src target/tmp/shapes
+      - run: selene runtime tests/fixtures tests/studio tests/headless bench/src target/tmp/shapes

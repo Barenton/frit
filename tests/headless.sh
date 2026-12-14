@@ -1,12 +1,17 @@
 #!/bin/sh
-# Builds the headless project's test build and runs it under Lune, without Roblox.
-# Set LUNE to the Lune binary when it is not on the path.
+# Builds the headless project's test build and runs it under Lune, without Roblox. Needs
+# lune and a Rust toolchain.
 set -eu
-root=$(cd "$(dirname "$0")/.." && pwd)
-frit=${FRIT:-$root/target/release/frit}
-work=$root/target/tmp/headless
+cd "$(dirname "$0")/.."
+
+cargo build --quiet
+frit=$(pwd)/target/debug/frit
+
+# The pinned tools only run from inside the repository.
+work=$(pwd)/target/headless
 rm -rf "$work"
 mkdir -p "$work"
-cp -r "$root/tests/headless/." "$work/"
-(cd "$work" && "$frit" build)
-(cd "$work" && "${LUNE:-lune}" run run.luau)
+cp -r tests/headless/. "$work"
+cd "$work"
+"$frit" build
+lune run run.luau

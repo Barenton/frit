@@ -53,16 +53,14 @@ names one.
 `headless/` is a small project with a [test build](../docs/testing.md), and
 `headless/run.luau` runs its server and client against each other: the
 handshake, events both ways, a rate, a request with its timeout, and the
-player leaving. It needs [Lune](https://github.com/lune-org/lune), which
-`rokit.toml` does not pin:
+player leaving. It runs under [Lune](https://github.com/lune-org/lune), which
+`rokit.toml` pins:
 
 ```sh
-cargo build --release
 sh tests/headless.sh
 ```
 
-Set `LUNE` to the binary when it is not on the path. `typecheck.sh` type
-checks the same test build without running it. A pass says the generated
+`typecheck.sh` type checks the same test build. A pass says the generated
 modules agree with each other. It says nothing about the engine.
 
 ## Studio tests
