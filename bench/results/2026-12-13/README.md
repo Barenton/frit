@@ -194,6 +194,13 @@ the lowest and highest:
 | Client script time, µs per tick | 30.0 (29.8 to 30.1) | 32.4 (31.3 to 32.7) |
 | Latency, p99 ms | 26.6 (23.8 to 27.2) | 27.3 (26.0 to 28.7) |
 
+These sessions ran before the
+[send and receive paths were shortened](../../../docs/performance.md#less-work-for-each-message)
+and on wire version 1, so they measure an older build than the tables under
+[Where Frit stands](#where-frit-stands). They have not been repeated since.
+In Studio that older build was 10% above BlinkBlox on the server with 1
+client, where the later one is 5% below.
+
 Every message was delivered in all six sessions, the 15,000 unreliable ones
 of each repeat included, and the servers held 60 ticks a second.
 
