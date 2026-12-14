@@ -79,7 +79,7 @@ function Batched.Down.FireAll(
 end
 
 function Batched.Down.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	value: number
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
 	local reason: transport.SendError? = transport.BeginList(players)
@@ -146,7 +146,7 @@ function Batched.Named.FireAll(
 end
 
 function Batched.Named.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	buffer: number,
 	math: { number },
 	pair: { number }
@@ -209,7 +209,7 @@ function Batched.Wide.FireAll(
 end
 
 function Batched.Wide.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	text: string
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
 	local reason: transport.SendError? = transport.BeginList(players)

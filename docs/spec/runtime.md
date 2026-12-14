@@ -270,13 +270,27 @@ returns `false`.
 `FireAll` targets every player whose session is `Ready` at the time of the
 call, in the order they became ready. `FireList` targets the players in the
 array it is given, in array order. A player listed more than once is sent the
-message once.
+message once. It also takes a set, a table with players as its keys, and then
+targets each key in no particular order, whatever the values are. A table
+whose first element is `nil` and which is not empty is read as a set.
+
+`Network.Except(player)` returns the players whose sessions are `Ready`
+without the one given, as a new array. With `FireList` it passes on what one
+client did to the others:
+
+```luau
+Combat.Swung.FireList(Network.Except(attacker), attacker.UserId)
+```
+
+Each event has no `FireExcept` or `FireSet` of its own. A type checker reads
+every member of every event, and Luau's older solver gives up on a server
+module of about a thousand events that each have one member more.
 
 A multi-recipient send runs in this order:
 
 1. Check the instance state. A failure returns `false, reason, nil`.
-2. For `FireList`, validate the whole list. It follows the rules for arrays
-   above, and an entry that is not a `Player` throws.
+2. For `FireList`, validate the whole list. An array follows the rules for
+   arrays above, and an entry or a key that is not a `Player` throws.
 3. Encode and validate the arguments, once. This happens even when there are
    no targets, so invalid arguments always throw.
 4. Check the encoded size.

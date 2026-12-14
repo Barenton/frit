@@ -534,9 +534,27 @@ local function recipients(context: Harness.Context)
 	ok, reason = Edge.CountedBack.FireList({}, 9)
 	Check.Equal(ok, true, `FireList with nobody ({reason})`)
 
-	local expected = { 7, 8 }
+	ok, reason = Edge.CountedBack.FireList(Network.Except(player), 11)
+	Check.Equal(ok, true, `FireList to everyone but the only player ({reason})`)
+	ok, reason = Edge.CountedBack.FireList({ [player] = true }, 12)
+	Check.Equal(ok, true, `FireList with a set ({reason})`)
+	Check.Throws("Except", Network.Except :: any, nil)
+	Check.Throws(
+		"FireList key",
+		Edge.CountedBack.FireList :: any,
+		{ [player] = true, extra = true },
+		14
+	)
+
+	local expected = { 7, 8, 12 }
 	local other = context.OtherPlayer
 	if other then
+		Check.Same(Network.Except(other), { player }, "the ready players without another")
+		ok, reason, failed = Edge.CountedBack.FireList({ [other] = true, [player] = true }, 16)
+		Check.Equal(ok, false, "FireList with a set that holds a player who is not ready")
+		Check.Equal(reason, "Partial", "its reason")
+		Check.Same(failed, { [other] = "NotReady" }, "its failures")
+		table.insert(expected, 16)
 		-- The other client was refused, so it is listed as a failure and skipped by FireAll.
 		ok, reason, failed = Edge.CountedBack.FireList({ other, player }, 10)
 		Check.Equal(ok, false, "FireList with a player who is not ready")

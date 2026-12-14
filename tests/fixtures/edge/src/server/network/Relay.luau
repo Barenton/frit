@@ -43,7 +43,7 @@ function Relay.Delivered.FireAll(
 end
 
 function Relay.Delivered.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	parcel: RelayTypes.Parcel
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
 	local reason: transport.SendError? = transport.BeginList(players)

@@ -78,7 +78,7 @@ function AVeryLongNamespaceNameForFormatting.AnotherEventWithAVeryLongNameIndeed
 end
 
 function AVeryLongNamespaceNameForFormatting.AnotherEventWithAVeryLongNameIndeed.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	theFirstArgumentWithALongName: AVeryLongNamespaceNameForFormattingTypes.AStructureWithAVeryLongNameIndeed,
 	theSecondArgumentWithALongName: { AVeryLongNamespaceNameForFormattingTypes.AStructureWithAVeryLongNameIndeed },
 	theThirdArgumentWithALongName: Vector3?
@@ -143,7 +143,7 @@ function AVeryLongNamespaceNameForFormatting.SkippedByTheFormatter.FireAll(direc
 end
 
 function AVeryLongNamespaceNameForFormatting.SkippedByTheFormatter.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	direction: Vector3?
 ): (
 	boolean,

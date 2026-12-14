@@ -20,6 +20,8 @@ export type State = "Created" | "Starting" | "Ready" | "Closing" | "Closed"
 export type SendError = "NotReady" | "Closed" | "Disconnected" | "QueueFull" | "TooLarge"
 export type MultiSendError = SendError | "Partial"
 export type SendFailures = { [Player]: SendError }
+-- What `FireList` takes: an array of players, or a table with players as its keys.
+export type Recipients = { Player } | { [Player]: any }
 export type RefuseReason = "ProtocolMismatch"
 
 type SessionState = "AwaitingHello" | "Accepted" | "Ready" | "Refused" | "Closed"
@@ -1255,16 +1257,42 @@ local function commitAll(
 	return offer(readySessions, id, size, cost)
 end
 
-local function beginList(players: { Player }): SendError?
+-- The players that are ready, without one of them.
+local function except(excluded: Player): { Player }
+	if typeof(excluded) ~= "Instance" or not excluded:IsA("Player") then
+		Wire.Invalid("Except", "a Player", excluded)
+	end
+	local players = table.create(#readySessions) :: { Player }
+	for _, session in readySessions do
+		if session.Player ~= excluded then
+			table.insert(players, session.Player)
+		end
+	end
+	return players
+end
+
+local function beginList(players: Recipients): SendError?
 	local reason: SendError? = stateError()
 	if reason then
 		return reason
 	end
 	table.clear(pendingTargets)
 	table.clear(pendingSeen)
-	local count = Wire.ArrayLength("FireList", players, 0, math.huge, "an array of players")
+	local list: any = players
+	if type(list) == "table" and list[1] == nil and next(list) ~= nil then
+		-- A set: its keys are the players, whatever their values.
+		for player: Player in list do
+			if typeof(player) ~= "Instance" or not player:IsA("Player") then
+				table.clear(pendingTargets)
+				Wire.Invalid("FireList key", "a Player", player)
+			end
+			table.insert(pendingTargets, player)
+		end
+		return nil
+	end
+	local count = Wire.ArrayLength("FireList", list, 0, math.huge, "an array of players")
 	for index = 1, count do
-		local player = players[index]
+		local player: Player = list[index]
 		if typeof(player) ~= "Instance" or not player:IsA("Player") then
 			table.clear(pendingTargets)
 			table.clear(pendingSeen)
@@ -1322,6 +1350,7 @@ return table.freeze({
 	Flush = flush,
 	State = getState,
 	IsReady = isReady,
+	Except = except,
 	OnPlayerReady = onPlayerReady,
 	OnPlayerRefused = onPlayerRefused,
 	On = on,

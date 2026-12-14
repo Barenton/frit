@@ -86,6 +86,10 @@ end
 A player in the list who is not ready is in `failed`, and the others are
 still sent to. [Results](spec/runtime.md#results) has the details.
 
+The players can also be the keys of a table, which is how a game often keeps
+who is in a round. To reach everyone but one player, such as the one whose
+action the others are being told about, pass `Network.Except(player)`.
+
 ## Move many things every frame
 
 Two shapes work for positions that change all the time. One message for each

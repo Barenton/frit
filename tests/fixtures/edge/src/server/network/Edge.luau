@@ -50,7 +50,7 @@ function Edge.BigBack.FireAll(
 end
 
 function Edge.BigBack.FireList(
-	players2: { Player },
+	players2: transport2.Recipients,
 	payload: buffer
 ): (boolean, transport2.MultiSendError?, transport2.SendFailures?)
 	local reason2: transport2.SendError? = transport2.BeginList(players2)
@@ -86,7 +86,7 @@ function Edge.CountedBack.FireAll(
 end
 
 function Edge.CountedBack.FireList(
-	players2: { Player },
+	players2: transport2.Recipients,
 	index: number
 ): (boolean, transport2.MultiSendError?, transport2.SendFailures?)
 	local reason2: transport2.SendError? = transport2.BeginList(players2)
@@ -123,7 +123,7 @@ function Edge.Echo.FireAll(
 end
 
 function Edge.Echo.FireList(
-	players2: { Player },
+	players2: transport2.Recipients,
 	everything: EdgeTypes.Everything
 ): (boolean, transport2.MultiSendError?, transport2.SendFailures?)
 	local reason2: transport2.SendError? = transport2.BeginList(players2)
@@ -217,7 +217,7 @@ function Edge.NamesBack.FireAll(
 end
 
 function Edge.NamesBack.FireList(
-	players2: { Player },
+	players2: transport2.Recipients,
 	player: number,
 	players: number,
 	reason: string?,
@@ -270,7 +270,7 @@ function Edge.NothingBack.FireAll(): (boolean, transport2.MultiSendError?, trans
 end
 
 function Edge.NothingBack.FireList(
-	players2: { Player }
+	players2: transport2.Recipients
 ): (boolean, transport2.MultiSendError?, transport2.SendFailures?)
 	local reason2: transport2.SendError? = transport2.BeginList(players2)
 	if reason2 then
@@ -323,7 +323,7 @@ function Edge.SparseBack.FireAll(
 end
 
 function Edge.SparseBack.FireList(
-	players2: { Player },
+	players2: transport2.Recipients,
 	first: number,
 	middle: EdgeTypes.Inner?,
 	last: string?

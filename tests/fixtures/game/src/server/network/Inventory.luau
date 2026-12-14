@@ -45,7 +45,7 @@ function Inventory.Dropped.FireAll(
 end
 
 function Inventory.Dropped.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	slot: number,
 	at: Vector3
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
@@ -91,7 +91,7 @@ function Inventory.Updated.FireAll(
 end
 
 function Inventory.Updated.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	items: { InventoryTypes.Item }
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
 	local reason: transport.SendError? = transport.BeginList(players)

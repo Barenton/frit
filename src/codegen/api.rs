@@ -546,7 +546,10 @@ impl Event<'_, '_> {
             }
             Target::List => {
                 let players = names.fresh("players");
-                parameters.insert(0, format!("{players}: {{ Player }}"));
+                parameters.insert(
+                    0,
+                    format!("{players}: {}.Recipients", self.locals.transport),
+                );
                 Some(players)
             }
             Target::Server | Target::All => None,
@@ -761,6 +764,7 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
                 "MultiSendError",
                 "SendFailures",
                 "RefuseReason",
+                "Recipients",
             ],
             &[
                 "Start",
@@ -768,6 +772,7 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
                 "Flush",
                 "State",
                 "IsReady",
+                "Except",
                 "OnPlayerReady",
                 "OnPlayerRefused",
             ],

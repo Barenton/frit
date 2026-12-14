@@ -44,7 +44,7 @@ function Combat.Applied.FireAll(
 end
 
 function Combat.Applied.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	target: number,
 	effects: { CombatTypes.Effect }
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
@@ -87,7 +87,7 @@ function Combat.Moved.FireAll(
 end
 
 function Combat.Moved.FireList(
-	players: { Player },
+	players: transport.Recipients,
 	snapshots: { CombatTypes.Snapshot }
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
 	local reason: transport.SendError? = transport.BeginList(players)

@@ -37,7 +37,7 @@ function Signals.Pong.FireAll(): (boolean, transport.MultiSendError?, transport.
 end
 
 function Signals.Pong.FireList(
-	players: { Player }
+	players: transport.Recipients
 ): (boolean, transport.MultiSendError?, transport.SendFailures?)
 	local reason: transport.SendError? = transport.BeginList(players)
 	if reason then
