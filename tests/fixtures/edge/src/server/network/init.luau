@@ -17,6 +17,7 @@ return table.freeze({
 	State = transport.State,
 	IsReady = transport.IsReady,
 	Except = transport.Except,
+	Error = transport.Error,
 	OnPlayerReady = transport.OnPlayerReady,
 	OnPlayerRefused = transport.OnPlayerRefused,
 	AVeryLongNamespaceNameForFormatting = require(script.AVeryLongNamespaceNameForFormatting),

@@ -236,6 +236,13 @@ Otherwise it returns `false` and one of:
 | `QueueFull` | The recipient's reliable queue, or the total across all queues, is at its limit. |
 | `TooLarge` | The encoded message exceeds the size limit in effect. |
 
+Each reason is a string. The root module also has them by name in `Error`,
+so `reason == Network.Error.QueueFull` is the same test as
+`reason == "QueueFull"`. A misspelled name is then a type error under either
+of Luau's type solvers, where a misspelled string is one only under the older.
+The server's table holds these and `Partial`, the client's these and the
+reasons a [request](#requests) can fail with.
+
 A reliable message that was accepted is never dropped to make room. If a queue
 cannot take a message, the send is refused and the caller is told. Accepted
 messages are discarded in three cases: the recipient leaves, the recipient's

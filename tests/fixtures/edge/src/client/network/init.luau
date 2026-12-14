@@ -13,6 +13,7 @@ return table.freeze({
 	Destroy = transport.Destroy,
 	Flush = transport.Flush,
 	State = transport.State,
+	Error = transport.Error,
 	AVeryLongNamespaceNameForFormatting = require(script.AVeryLongNamespaceNameForFormatting),
 	Batched = require(script.Batched),
 	Calls = require(script.Calls),

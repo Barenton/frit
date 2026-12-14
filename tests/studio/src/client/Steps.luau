@@ -40,6 +40,8 @@ local callResults: { any } = {}
 local callsStarted = 0
 local callsEnded = 0
 
+assert(EdgeNetwork.Error.Timeout == "Timeout", "the client names its reasons")
+
 local function record(name: string): (...any) -> ()
 	received[name] = {}
 	return function(...: any)

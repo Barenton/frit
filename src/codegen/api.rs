@@ -773,13 +773,14 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
                 "State",
                 "IsReady",
                 "Except",
+                "Error",
                 "OnPlayerReady",
                 "OnPlayerRefused",
             ],
         ),
         Side::Client => (
             &["State", "StartError", "SendError", "RequestError"],
-            &["StartAsync", "Destroy", "Flush", "State"],
+            &["StartAsync", "Destroy", "Flush", "State", "Error"],
         ),
     };
     for name in types {

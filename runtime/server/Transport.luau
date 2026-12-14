@@ -54,6 +54,16 @@ local NO_HANDLER = 1
 local HANDLER_ERROR = 2
 local RATE_LIMITED = 3
 local OVERLOADED = 4
+-- The reasons by name, for code that would rather not spell a string. Each is the string
+-- itself, so comparing with either form works.
+local ERROR = table.freeze({
+	NotReady = "NotReady" :: "NotReady",
+	Closed = "Closed" :: "Closed",
+	Disconnected = "Disconnected" :: "Disconnected",
+	QueueFull = "QueueFull" :: "QueueFull",
+	TooLarge = "TooLarge" :: "TooLarge",
+	Partial = "Partial" :: "Partial",
+})
 local FIRST_MESSAGE_ID = 16
 local HELLO = 0
 local WELCOME = 1
@@ -1351,6 +1361,7 @@ return table.freeze({
 	State = getState,
 	IsReady = isReady,
 	Except = except,
+	Error = ERROR,
 	OnPlayerReady = onPlayerReady,
 	OnPlayerRefused = onPlayerRefused,
 	On = on,

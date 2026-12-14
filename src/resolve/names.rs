@@ -14,7 +14,7 @@ pub(crate) const LUAU_RESERVED: [&str; 21] = [
 ];
 
 /// Members of the generated root module, which a namespace would shadow.
-const ROOT_MEMBERS: [&str; 9] = [
+const ROOT_MEMBERS: [&str; 10] = [
     "Start",
     "StartAsync",
     "Destroy",
@@ -24,6 +24,7 @@ const ROOT_MEMBERS: [&str; 9] = [
     "OnPlayerRefused",
     "IsReady",
     "Except",
+    "Error",
 ];
 
 /// Members of the instances that hold the generated modules. `script.Parent` is the

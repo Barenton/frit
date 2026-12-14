@@ -56,6 +56,21 @@ local PENDING_CALLS = Protocol.PendingRequests
 -- What each status other than 0 tells the caller.
 local STATUS_ERRORS: { RequestError } =
 	table.freeze({ "NoHandler", "HandlerError", "RateLimited", "Overloaded" } :: { RequestError })
+-- The reasons by name, for code that would rather not spell a string. Each is the string
+-- itself, so comparing with either form works.
+local ERROR = table.freeze({
+	NotReady = "NotReady" :: "NotReady",
+	Closed = "Closed" :: "Closed",
+	Disconnected = "Disconnected" :: "Disconnected",
+	QueueFull = "QueueFull" :: "QueueFull",
+	TooLarge = "TooLarge" :: "TooLarge",
+	Timeout = "Timeout" :: "Timeout",
+	TooManyPending = "TooManyPending" :: "TooManyPending",
+	NoHandler = "NoHandler" :: "NoHandler",
+	HandlerError = "HandlerError" :: "HandlerError",
+	RateLimited = "RateLimited" :: "RateLimited",
+	Overloaded = "Overloaded" :: "Overloaded",
+})
 local FIRST_MESSAGE_ID = 16
 local HELLO = 0
 local WELCOME = 1
@@ -854,6 +869,7 @@ return table.freeze({
 	Destroy = destroy,
 	Flush = flush,
 	State = getState,
+	Error = ERROR,
 	On = on,
 	StateError = stateError,
 	Batch = batch,

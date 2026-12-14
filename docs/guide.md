@@ -189,7 +189,8 @@ end
 ```
 
 The reasons are `NotReady`, `Closed`, `Disconnected`, `QueueFull` and
-`TooLarge`. [Results](spec/runtime.md#results) says what each one means, and
+`TooLarge`. Each is also in `Network.Error`, so the test above can be written
+`reason == Network.Error.QueueFull`. [Results](spec/runtime.md#results) says what each one means, and
 what `FireAll` and `FireList` return when only some players could be sent to.
 
 A value the schema does not allow, such as a number out of a field's range, is
