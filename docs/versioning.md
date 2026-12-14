@@ -1,0 +1,72 @@
+# Versions and compatibility
+
+Frit has no release yet. This is the policy its releases will follow.
+
+## What has a version
+
+| Version | Where it is | Changes when |
+| --- | --- | --- |
+| Compiler | `frit --version`, and `compiler` in the manifest | Every release. |
+| Wire version | `wire_version` in the manifest, and the Hello a client sends first | The byte layout of packets, frames or any type changes. |
+| Fingerprint | `fingerprint` in the manifest | The schema, the wire version or a compiled limit changes in a way the other side has to know. |
+| Lockfile version | `version` in `frit.lock` | The lockfile's format changes. |
+| Manifest version | `version` in the manifest | The meaning of an existing key changes. |
+
+## Server and client
+
+A server and its clients have to be built from the same schema by the same
+compiler. Roblox ships both sides of a place together, so this holds without
+any effort as long as the generated modules of both sides come from one
+build.
+
+The [handshake](spec/runtime.md#handshake) checks the part that decides how a
+message is encoded: the wire version and the fingerprint. What only one side
+uses, such as an event's rate or the server's budgets, is not in either. A
+client whose fingerprint differs is refused with `ProtocolMismatch` before it can send or
+receive a message, and nothing is kicked. Frit does not try to let an old
+client talk to a new server.
+
+Renaming a field, an argument or a variant changes the fingerprint, although
+the bytes on the wire stay the same. [Protocol identity](spec/identity.md)
+says what the fingerprint covers and why.
+
+## Between releases
+
+Before 1.0, any release may change the schema language, the wire format, the
+generated API or the file formats. The release notes say what changed and
+what a project has to do. A newer compiler reads an older lockfile, so message
+IDs survive an upgrade.
+
+From 1.0:
+
+- A patch release does not change what a schema generates, apart from fixes
+  to generated code that was wrong.
+- A minor release accepts every schema and `frit.toml` the previous one did,
+  and keeps the generated API source compatible. Its output may differ, so
+  rebuild after upgrading. It can add to the schema language.
+- A major release can break any of this, with a migration note for each
+  change.
+
+The schema language is at version 1 and the wire format at version 2, which
+added runs of a fixed-size message. Both can still change before 1.0. A new
+wire version changes every fingerprint, so both sides of a game move to it in
+the same build.
+
+## Pinning the compiler
+
+Pin the compiler in the project's tool manager, so that every developer and
+CI build with the same one. Frit never downloads or updates itself, and the
+generated modules need nothing installed at runtime: the runtime they use is
+generated with them.
+
+Each generated module says it was generated, and the manifest records the
+compiler version that wrote it. `frit verify` fails when the committed output
+is not what the installed compiler would write, which is also how a compiler
+upgrade that was not followed by a rebuild shows up in CI.
+
+## Releases
+
+A release is a tag on `main`. The release workflow builds the compiler for
+Linux and macOS on x86-64 and ARM and for Windows on x86-64. It attaches the
+archives and a `SHA256SUMS` file to a draft release, which a maintainer
+publishes.
