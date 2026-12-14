@@ -90,6 +90,7 @@ local IN_FLIGHT_LISTENERS = 256
 local LIMITS = Protocol.Limits
 local MESSAGES = Protocol.Messages
 local DECODERS = Routes.Decoders
+local REFERENCES_ARRIVE = Protocol.ReferencesToClient
 local SCRATCH = Wire.Scratch
 
 -- What the frame headers of a packet are checked against, by message ID, for the messages
@@ -471,11 +472,18 @@ local function receiveControl(packet: buffer, size: number): boolean
 	return false
 end
 
-local function receive(isReliable: boolean, count: number, packet: unknown)
+local function receive(isReliable: boolean, count: number, packet: unknown, references: unknown)
 	if state ~= "Ready" and state ~= "Starting" then
 		return
 	end
-	if count ~= 1 or type(packet) ~= "buffer" then
+	-- A reliable packet may bring the instances its frames refer to.
+	if
+		count ~= 1
+		and not (count == 2 and isReliable and REFERENCES_ARRIVE and type(references) == "table")
+	then
+		return Report.Count("MalformedPacket")
+	end
+	if type(packet) ~= "buffer" then
 		return Report.Count("MalformedPacket")
 	end
 	local size = buffer.len(packet)
@@ -558,9 +566,15 @@ local function receive(isReliable: boolean, count: number, packet: unknown)
 		end
 	end
 	Wire.ResetCost(LIMITS.DecodeCostToClient)
+	if count == 2 then
+		Wire.SetReferences(references :: { unknown })
+	end
 	local ok, problem = xpcall(decodeFrames :: any, decodeProblem, packet, frames, minCost)
 	-- A listener may send, and an encoder's charges are not limited.
 	Wire.ClearCost()
+	if count == 2 then
+		Wire.SetReferences(nil)
+	end
 	if ok then
 		frameCount = frames
 		deliverFrame = 0
@@ -588,11 +602,12 @@ local function receive(isReliable: boolean, count: number, packet: unknown)
 end
 
 local function onReliable(...: unknown)
-	receive(true, select("#", ...), (...))
+	local packet, references = ...
+	receive(true, select("#", ...), packet, references)
 end
 
 local function onUnreliable(...: unknown)
-	receive(false, select("#", ...), (...))
+	receive(false, select("#", ...), (...), nil)
 end
 
 -- Sends what the batch of unreliable messages holds.
@@ -618,12 +633,16 @@ local function flush()
 	flushing = true
 	sendBatch()
 	while outbox.Messages > 0 do
-		local packet = Outbox.Take(outbox, PACKET_LIMITS, frameBytesLeft)
+		local packet, references = Outbox.Take(outbox, PACKET_LIMITS, frameBytesLeft)
 		if not packet then
 			break
 		end
 		frameBytesLeft -= buffer.len(packet)
-		remote:FireServer(packet)
+		if references then
+			remote:FireServer(packet, references)
+		else
+			remote:FireServer(packet)
+		end
 	end
 	flushing = false
 end
@@ -805,6 +824,9 @@ local function commit(id: number, frameEnd: number, cost: number): (boolean, Sen
 			return false, "QueueFull"
 		end
 		Outbox.Push(outbox, SCRATCH, frameEnd, cost)
+		if message.References then
+			Outbox.Attach(outbox, Wire.References)
+		end
 	elseif message.Batched then
 		-- The batch never holds more than one packet: what it has is sent first when
 		-- this frame would not fit beside it.

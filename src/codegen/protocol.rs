@@ -83,6 +83,8 @@ fn message_type(code: &mut Code, keyword: &str) {
             "MaxSize: number".to_owned(),
             "MinCost: number".to_owned(),
             "Arguments: number".to_owned(),
+            // Set when the message or its reply can carry Instance references.
+            "References: boolean?".to_owned(),
             // Set for a request: the largest payload of its reply, and the decode cost of a
             // reply that carries the smallest value.
             "ReplyMaxSize: number?".to_owned(),
@@ -112,6 +114,10 @@ fn entries(code: &mut Code, schema: &Schema, layout: &Layout, ids: &[u32], order
             format!("MinCost = {}", extent.min_cost),
             format!("Arguments = {}", message.arguments.len()),
         ];
+        // The generated senders start the list of instances for exactly these messages.
+        if schema.sends_references(message) || schema.replies_with_references(message) {
+            fields.push("References = true".to_owned());
+        }
         if let (Some(reply), Some(value)) = (layout.reply(*index), layout.value(*index)) {
             fields.push(format!("ReplyMaxSize = {}", reply.max_size));
             fields.push(format!("ReplyCost = {}", reply.min_cost + value.min_cost));
@@ -147,6 +153,23 @@ fn settings(
     code.line(&format!("Scope = {},", luau::string(&config.scope)));
     code.line(&format!("ManualFlush = {},", config.flush == Flush::Manual));
     code.line(&format!("HasUnreliable = {has_unreliable},"));
+    let references_from = |side: Side| {
+        schema.messages.iter().any(|message| {
+            if message.from == side {
+                schema.sends_references(message)
+            } else {
+                schema.replies_with_references(message)
+            }
+        })
+    };
+    code.line(&format!(
+        "ReferencesToServer = {},",
+        references_from(Side::Client)
+    ));
+    code.line(&format!(
+        "ReferencesToClient = {},",
+        references_from(Side::Server)
+    ));
     code.line(&format!("PendingRequests = {},", config.pending_requests));
     code.table(
         "Limits = table.freeze({",

@@ -164,6 +164,7 @@ local function rejection(context: Harness.Context)
 		listen("Names", Edge.Names),
 		listen("Nothing", Edge.Nothing),
 		listen("Big", Edge.Big),
+		listen("Pointed", Edge.Pointed),
 	}
 
 	-- The cases before this one may have used up the byte budget.
@@ -173,7 +174,13 @@ local function rejection(context: Harness.Context)
 	context.Main("raw", "Edge", "Reliable", reliable)
 	context.Main("raw", "Edge", "Unreliable", unreliable)
 	local shapes = context.Main("rawShapes", "Edge")
-	reliableSent = #reliable + shapes / 2
+	-- A frame that refers to a part, with something else where its instance goes.
+	local pointed = frame(messageId("Edge.Pointed"), "\1\0\0")
+	local beside: { any } = { { "text" }, { player }, "text", 5 }
+	for _, value in beside do
+		context.Main("rawBeside", "Edge", pointed, value)
+	end
+	reliableSent = #reliable + shapes / 2 + #beside
 	unreliableSent = #unreliable + shapes / 2
 
 	context.Main("fire", "Edge.Edge.Counted", MARKER)

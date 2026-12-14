@@ -8,6 +8,8 @@ local messages2 = require(shared2.Messages.Edge)
 local transport2 = require(script.Parent.Transport)
 local wire2 = require(shared2.Runtime.Wire)
 
+export type HolderResult = transport2.Result<Player?>
+
 local SCRATCH2 = wire2.Scratch
 
 local Edge = {
@@ -16,10 +18,13 @@ local Edge = {
 	Counted = {},
 	CountedBack = {},
 	Echo = {},
+	Holder = {},
 	Names = {},
 	NamesBack = {},
 	Nothing = {},
 	NothingBack = {},
+	Pointed = {},
+	PointedBack = {},
 	Send = {},
 	Sparse = {},
 	SparseBack = {},
@@ -55,6 +60,17 @@ end
 
 function Edge.Echo.On(listener: (everything: EdgeTypes.Everything) -> ()): () -> ()
 	return transport2.On(20, listener)
+end
+
+function Edge.Holder.CallAsync(part: BasePart?): HolderResult
+	local call, failure = transport2.BeginCall()
+	if not call then
+		return failure :: any
+	end
+	wire2.ClearCost()
+	wire2.ClearReferences()
+	local frameEnd2 = messages2.EncodeHolder(SCRATCH2, 4, call, part)
+	return transport2.CallAsync(50, call, frameEnd2, 2 + wire2.Cost(), 5)
 end
 
 function Edge.Names.Fire(
@@ -124,6 +140,29 @@ function Edge.NothingBack.On(listener: () -> ()): () -> ()
 	return transport2.On(24, listener)
 end
 
+function Edge.Pointed.Fire(
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+): (boolean, transport2.SendError?)
+	local reason2: transport2.SendError? = transport2.StateError()
+	if reason2 then
+		return false, reason2
+	end
+	wire2.ClearCost()
+	wire2.ClearReferences()
+	local frameEnd2 = messages2.EncodePointed(SCRATCH2, 4, target, anything, markers)
+	return transport2.Commit(51, frameEnd2, 3 + wire2.Cost())
+end
+
+function Edge.PointedBack.On(listener: (
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+) -> ()): () -> ()
+	return transport2.On(52, listener)
+end
+
 function Edge.Send.Fire(everything: EdgeTypes.Everything): (boolean, transport2.SendError?)
 	local reason2: transport2.SendError? = transport2.StateError()
 	if reason2 then
@@ -181,10 +220,13 @@ table.freeze(Edge.BigBack)
 table.freeze(Edge.Counted)
 table.freeze(Edge.CountedBack)
 table.freeze(Edge.Echo)
+table.freeze(Edge.Holder)
 table.freeze(Edge.Names)
 table.freeze(Edge.NamesBack)
 table.freeze(Edge.Nothing)
 table.freeze(Edge.NothingBack)
+table.freeze(Edge.Pointed)
+table.freeze(Edge.PointedBack)
 table.freeze(Edge.Send)
 table.freeze(Edge.Sparse)
 table.freeze(Edge.SparseBack)

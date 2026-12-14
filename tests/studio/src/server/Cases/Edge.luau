@@ -4,6 +4,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Tests = ReplicatedStorage.Tests
@@ -24,6 +25,9 @@ local LISTENER_LIMIT = 32
 local IN_FLIGHT_PER_PLAYER = 64
 -- Long enough for a packet that had been sent to arrive.
 local HELD_SECONDS = 0.25
+-- More than one packet to the client holds, and more than one to the server.
+local POINTED_RUN = 1100
+local POINTED_RUN_TO_SERVER = 300
 
 local function counter(event: any): (() -> number, () -> ())
 	local calls = 0
@@ -611,6 +615,163 @@ local function queueBounds(context: Harness.Context)
 	Network.Flush()
 end
 
+local function messageId(name: string): number
+	for id, message in Protocol.Messages do
+		if message.Name == name then
+			return id
+		end
+	end
+	error(`no message named {name}`)
+end
+
+local function part(name: string, parent: Instance): Part
+	local created = Instance.new("Part")
+	created.Name = name
+	created.Anchored = true
+	created.Parent = parent
+	return created
+end
+
+local function referencesToClient(context: Harness.Context, seen: Part, folder: Folder)
+	local player = context.MainPlayer
+	local hidden = part("FritHidden", ServerStorage)
+	context.Main("listenAt", "Edge.Edge.PointedBack", "PointedBack")
+
+	local markers: { any } = { { id = 1, part = seen }, { id = 2 }, { id = 3, part = hidden } }
+	Check.Equal(Edge.PointedBack.Fire(player, seen, folder, markers), true, "Fire")
+	Edge.CountedBack.Fire(player, 1)
+	Edge.PointedBack.Fire(player, hidden, player, {})
+	local ok, problem = pcall(Edge.PointedBack.Fire :: any, player, folder, nil, {})
+	Check.Equal(ok, false, "an instance of another class")
+	Check.Equal(
+		string.find(tostring(problem), "expected an instance of class BasePart", 1, true) ~= nil,
+		true,
+		`what it throws: {problem}`
+	)
+	-- The part is written before the text is refused, and must not stay for the next frame.
+	Check.Equal(
+		pcall(Edge.PointedBack.Fire :: any, player, seen, "text", {}),
+		false,
+		"something that is not an instance"
+	)
+	Edge.PointedBack.FireAll(nil, folder, {})
+	Network.Flush()
+	Harness.WaitFor("the events", function()
+		return context.Main("count", "PointedBack") == 3
+	end)
+	Check.Same(context.Main("pointed"), {
+		"FritSeen FritFolder 1=FritSeen,2=nil,3=nil",
+		"nil Player ",
+		"nil FritFolder ",
+	}, "what the client got")
+
+	context.Main("clear", "PointedBack")
+	local expected = table.create(POINTED_RUN)
+	for index = 1, POINTED_RUN do
+		local anything = if index % 2 == 0 then seen else folder
+		Edge.PointedBack.Fire(player, nil, anything, { { id = index % 256, part = seen } })
+		expected[index] = `nil {anything.Name} {index % 256}=FritSeen`
+	end
+	Network.Flush()
+	Harness.WaitFor("the run", function()
+		return context.Main("count", "PointedBack") == POINTED_RUN
+	end)
+	Check.Same(context.Main("pointed"), expected, "instances stay with their frames")
+	hidden:Destroy()
+end
+
+local function referencesToServer(context: Harness.Context, seen: Part, folder: Folder)
+	local player = context.MainPlayer
+	local got: { { any } } = {}
+	local disconnect = Edge.Pointed.On(function(_player: Player, target, anything, markers)
+		table.insert(got, { target, anything, markers } :: { any })
+	end)
+
+	-- The client fires one of these between the others, as a frame that refers to nothing.
+	local _, stopCounting = counter(Edge.Counted)
+	local thrown = context.Main("firePointed")
+	Check.Equal(
+		string.find(thrown, "expected an instance, got a string", 1, true) ~= nil,
+		true,
+		`what a refused value throws: {thrown}`
+	)
+	Harness.WaitFor("the events", function()
+		return #got == 3
+	end)
+	Check.Equal(got[1][1], seen, "the target")
+	Check.Equal(got[1][2], folder, "an instance of any class")
+	Check.Equal(got[1][3][1].part, seen, "a reference in a struct")
+	Check.Equal(got[1][3][2].part, nil, "one that was not set")
+	Check.Equal(got[1][3][3].part, nil, "an instance only the client has")
+	Check.Equal(got[2][1], nil, "a target only the client has")
+	Check.Equal(got[2][2], player, "the player")
+	Check.Equal(got[3][1], nil, "no target")
+	Check.Equal(got[3][2], folder, "the frame after a refused value")
+	stopCounting()
+
+	-- A frame that says it has a target, without its instance and with it.
+	local packet = buffer.create(7)
+	buffer.writeu16(packet, 0, messageId("Edge.Pointed"))
+	buffer.writeu16(packet, 2, 3)
+	buffer.writeu8(packet, 4, 1)
+	context.Main("rawBeside", "Edge", packet, {})
+	context.Main("rawBeside", "Edge", packet, { seen })
+	Harness.WaitFor("the valid packets", function()
+		return #got == 5
+	end)
+	Check.Equal(got[4][1], nil, "a reference with no instance")
+	Check.Equal(got[5][1], seen, "a reference with its instance")
+
+	-- Frames over the rate are dropped, and their instances with them.
+	table.clear(got)
+	context.Main("firePointedRun", POINTED_RUN_TO_SERVER)
+	Harness.WaitFor("some of the run", function()
+		return #got > 0
+	end)
+	task.wait(HELD_SECONDS)
+	Check.Equal(#got < POINTED_RUN_TO_SERVER, true, "the rate drops part of the run")
+	for index, arguments in got do
+		local marker = arguments[3][1]
+		local wanted: Instance = if marker.id % 2 == 0 then seen else folder
+		Check.Equal(arguments[2], wanted, `the instance of frame {index}`)
+		Check.Equal(marker.part, seen, `the part of frame {index}`)
+	end
+	disconnect()
+
+	local calls = 0
+	local stop = Edge.Holder.Handle(function(who: Player, held: BasePart?): Player?
+		calls += 1
+		return if held == seen and calls == 1 then who else nil
+	end)
+	local flushing = RunService.Heartbeat:Connect(Network.Flush)
+	Check.Same(
+		context.Main("call", "Edge.Edge.Holder", seen),
+		{ Ok = true, Value = player },
+		"a request that returns an instance"
+	)
+	Check.Same(
+		context.Main("call", "Edge.Edge.Holder", seen),
+		{ Ok = true },
+		"a request that returns none"
+	)
+	flushing:Disconnect()
+	stop()
+end
+
+local function references(context: Harness.Context)
+	local seen = part("FritSeen", workspace)
+	local folder = Instance.new("Folder")
+	folder.Name = "FritFolder"
+	folder.Parent = workspace
+	Harness.WaitFor("the instances to replicate", function()
+		return context.Main("has", "FritSeen") and context.Main("has", "FritFolder")
+	end)
+	referencesToClient(context, seen, folder)
+	referencesToServer(context, seen, folder)
+	seen:Destroy()
+	folder:Destroy()
+end
+
 local function byteBudget(context: Harness.Context)
 	local calls, disconnect = counter(Edge.Big)
 	-- The budget holds two packets of the largest size. It refills at 32,768 bytes a second.
@@ -645,6 +806,7 @@ return function(context: Harness.Context)
 	case("a player's waiting listeners are bounded", overload)
 	case("an event over its rate is dropped", rate)
 	case("FireAll and FireList choose their recipients", recipients)
+	case("instances cross beside the packet that refers to them", references)
 	case("the queue is bounded and drains by the frame allowance", queueBounds)
 	case("the byte budget drops what exceeds it", byteBudget)
 end

@@ -4,6 +4,7 @@
 mod graph;
 mod messages;
 mod names;
+mod references;
 
 pub(crate) use names::LUAU_RESERVED;
 mod collections;
@@ -148,6 +149,7 @@ impl<'a> Resolver<'a> {
         self.check_nesting(&schema);
         self.check_namespaces_used(&schema);
         self.check_namespaces(&schema);
+        self.check_references(&schema);
         self.check_imports();
         if schema.messages.is_empty() && !self.failed {
             self.push(Diagnostic::new(

@@ -865,6 +865,50 @@ function Codec.ReadEverything(
 	return value, offset
 end
 
+function Codec.WriteMarker(b: buffer, offset: number, value: EdgeTypes.Marker): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("Edge.Marker", "a table without a metatable", value)
+	end
+	local id = value.id
+	if type(id) ~= "number" or id % 1 ~= 0 or id < 0 or id > 255 then
+		wire.Invalid("Edge.Marker.id", "a whole number from 0 to 255", id)
+	end
+	buffer.writeu8(b, offset, id)
+	local part: BasePart? = value.part
+	if part == nil then
+		buffer.writeu8(b, offset + 1, 0)
+		offset += 2
+	else
+		buffer.writeu8(b, offset + 1, 1)
+		wire.Charge(1)
+		wire.WriteReference("Edge.Marker.part", part, "BasePart")
+		offset += 2
+	end
+	return offset
+end
+
+function Codec.ReadMarker(b: buffer, offset: number, limit: number): (EdgeTypes.Marker, number)
+	if offset + 2 > limit then
+		wire.Fail()
+	end
+	local id = buffer.readu8(b, offset)
+	local tag = buffer.readu8(b, offset + 1)
+	offset += 2
+	local part: BasePart?
+	if tag == 1 then
+		wire.Charge(1)
+		local present = wire.ReadReference("BasePart") :: BasePart?
+		part = present
+	elseif tag ~= 0 then
+		wire.Fail()
+	end
+	local value: EdgeTypes.Marker = {
+		id = id,
+		part = part,
+	}
+	return value, offset
+end
+
 function Codec.WriteScores(b: buffer, offset: number, value: EdgeTypes.Scores): number
 	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
 		wire.Invalid("Edge.Scores", "a map of at most 300 entries", value)

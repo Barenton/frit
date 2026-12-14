@@ -132,6 +132,14 @@ impl Body<'_, '_> {
                 self.code.call("", "buffer.writef64", &[&b, &at, &millis]);
                 self.advance(8);
             }
+            Type::Instance { class } => {
+                let write = self.wire_member("WriteReference");
+                let what = luau::string(what);
+                let class = class.as_deref().map(luau::string);
+                let mut arguments = vec![what.as_str(), value];
+                arguments.extend(class.as_deref());
+                self.code.call("", &write, &arguments);
+            }
             Type::Array { element, length } => self.write_array(element, *length, value, what),
             Type::Optional(inner) => {
                 let before = self.pending;

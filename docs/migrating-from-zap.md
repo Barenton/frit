@@ -71,6 +71,7 @@ request GetItems { from: client, returns: Item[..64] }
 | `u8(..10)`, `f32(0..1)` | The same |
 | `Vector2`, `Vector3`, `Color3`, `CFrame`, `BrickColor` | The same |
 | `DateTimeMillis` | `DateTime` |
+| `Instance`, `Instance.Player` | `Instance?`, `Instance<Player>?`. Always optional, and on reliable messages only. |
 | `type: Reliable`, `type: Unreliable` | `delivery: reliable` (the default), `delivery: unreliable` |
 | `funct` with `args` and `rets` | `request` with `data` and `returns` |
 | Namespaces | Every file names one |
@@ -80,6 +81,10 @@ unbounded Zap field needs one chosen for it: the largest value the game means
 to send, not the largest that would fit. The compiler uses the bounds to
 refuse a message that could not fit in a packet, and the server uses them to
 refuse a client that sends more.
+
+An Instance reference is always optional in Frit. The receiver gets `nil`
+for an instance it does not have, where Zap's generated code throws for a
+field that is not optional.
 
 A map or a set is declared with a name and used by it. Its keys are whole
 numbers, strings or enums.
@@ -145,7 +150,6 @@ limit.
 
 | Zap | In Frit |
 | --- | --- |
-| `Instance`, `Instance.Player` and other classes | Not implemented. Send an ID the receiver can look up, such as `UserId`. |
 | `unknown` | Left out on purpose. A value of any type cannot be bounded or checked. Use a union of the shapes that are sent, or `bytes` for data only the game understands. |
 | Unions without a tag, `(A \| B)` | Left out on purpose. Use a `union`. |
 | Server-to-client `funct` | Not implemented. Send an event each way. |

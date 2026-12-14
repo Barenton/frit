@@ -10,6 +10,7 @@ export type Message = {
 	MaxSize: number,
 	MinCost: number,
 	Arguments: number,
+	References: boolean?,
 	ReplyMaxSize: number?,
 	ReplyCost: number?,
 }
@@ -95,6 +96,8 @@ return table.freeze({
 	Scope = "Frit",
 	ManualFlush = false,
 	HasUnreliable = true,
+	ReferencesToServer = false,
+	ReferencesToClient = false,
 	PendingRequests = 64,
 	Limits = table.freeze({
 		UnreliablePacket = 960,

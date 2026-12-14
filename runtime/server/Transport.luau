@@ -87,6 +87,7 @@ local IN_FLIGHT_CALLBACKS = 1024
 local LIMITS = Protocol.Limits
 local MESSAGES = Protocol.Messages
 local DECODERS = Routes.Decoders
+local REFERENCES_ARRIVE = Protocol.ReferencesToServer
 local RATES = Routes.Rates
 
 -- What the frame headers of a packet are checked against, by message ID, for the messages
@@ -548,7 +549,13 @@ local function spendDecode(session: Session, playerCost: number, instanceCost: n
 	instanceDecodeTokens = math.max(0, instanceDecodeTokens - instanceCost)
 end
 
-local function receive(player: Player, isReliable: boolean, count: number, packet: unknown)
+local function receive(
+	player: Player,
+	isReliable: boolean,
+	count: number,
+	packet: unknown,
+	references: unknown
+)
 	local session = sessions[player]
 	if not session then
 		return
@@ -557,7 +564,14 @@ local function receive(player: Player, isReliable: boolean, count: number, packe
 	if sessionState == "Refused" or sessionState == "Closed" then
 		return
 	end
-	if count ~= 1 or type(packet) ~= "buffer" then
+	-- A reliable packet may bring the instances its frames refer to.
+	if
+		count ~= 1
+		and not (count == 2 and isReliable and REFERENCES_ARRIVE and type(references) == "table")
+	then
+		return reject(player, "MalformedPacket")
+	end
+	if type(packet) ~= "buffer" then
 		return reject(player, "MalformedPacket")
 	end
 	local size = buffer.len(packet)
@@ -703,8 +717,14 @@ local function receive(player: Player, isReliable: boolean, count: number, packe
 	local playerRoom = math.floor(session.DecodeTokens)
 	local instanceRoom = math.floor(instanceDecodeTokens)
 	Wire.ResetCost(math.min(LIMITS.DecodeCostToServer, playerRoom, instanceRoom))
+	if count == 2 then
+		Wire.SetReferences(references :: { unknown })
+	end
 	local ok, problem = xpcall(decodeFrames :: any, decodeProblem, packet, frames, minCost)
 	local cost = Wire.TakeCost()
+	if count == 2 then
+		Wire.SetReferences(nil)
+	end
 	if ok then
 		-- The limit given to the decoders kept the cost within both buckets.
 		session.DecodeTokens -= cost
@@ -751,11 +771,12 @@ local function receive(player: Player, isReliable: boolean, count: number, packe
 end
 
 local function onReliable(player: Player, ...: unknown)
-	receive(player, true, select("#", ...), (...))
+	local packet, references = ...
+	receive(player, true, select("#", ...), packet, references)
 end
 
 local function onUnreliable(player: Player, ...: unknown)
-	receive(player, false, select("#", ...), (...))
+	receive(player, false, select("#", ...), (...), nil)
 end
 
 -- Hands an unreliable packet to the engine for each target.
@@ -847,7 +868,7 @@ local function flush()
 			while outbox.Messages > 0 do
 				local allowance = math.min(session.FrameBytes, frameBytesLeft)
 				local before = outbox.Messages
-				local packet = Outbox.Take(outbox, PACKET_LIMITS, allowance)
+				local packet, references = Outbox.Take(outbox, PACKET_LIMITS, allowance)
 				if not packet then
 					break
 				end
@@ -856,7 +877,11 @@ local function flush()
 				frameBytesLeft -= size
 				totalQueueBytes -= size
 				totalQueueMessages -= before - outbox.Messages
-				remote:FireClient(session.Player, packet)
+				if references then
+					remote:FireClient(session.Player, packet, references)
+				else
+					remote:FireClient(session.Player, packet)
+				end
 			end
 			-- Out of the shared allowance: the next frame starts with whoever was left out.
 			if outbox.Messages > 0 and session.FrameBytes >= frameBytesLeft then
@@ -1084,6 +1109,11 @@ local function enqueue(session: Session, size: number, cost: number): SendError?
 	return nil
 end
 
+-- Queues the instances that the frame just queued for the session refers to.
+local function attachReferences(session: Session)
+	Outbox.Attach(session.Outbox :: Outbox.Outbox, Wire.References)
+end
+
 -- The first half of a send to one player. The generated `Fire` encodes between this and
 -- `Commit`, so a call on an instance that is not ready never reaches validation.
 -- Gives a request its handler. The handler runs as the request's one listener, and what it
@@ -1121,6 +1151,9 @@ local function handle(
 			return replyFailure(session, id, call, HANDLER_ERROR)
 		end
 		Wire.ClearCost()
+		if message.References then
+			Wire.ClearReferences()
+		end
 		local encoded, frameEnd = pcall(encodeReply, SCRATCH, FRAME_HEADER + REPLY_HEADER, value)
 		if not encoded then
 			-- What the handler returned is not what the schema says it returns.
@@ -1133,6 +1166,8 @@ local function handle(
 		buffer.writeu8(SCRATCH, 8, 0)
 		if enqueue(session, frameEnd, replyCost + Wire.Cost()) then
 			Report.Count("ReplyDropped")
+		elseif message.References then
+			attachReferences(session)
 		end
 	end
 
@@ -1179,6 +1214,9 @@ local function commit(id: number, frameEnd: number, cost: number): (boolean, Sen
 		if reason then
 			return false, reason
 		end
+		if message.References then
+			attachReferences(session)
+		end
 	elseif message.Batched then
 		local batch = session.Batch or Batch.new(BATCH_BYTES, true)
 		session.Batch = batch
@@ -1224,6 +1262,8 @@ local function offer(
 			if reason then
 				failed = failed or {}
 				(failed :: SendFailures)[session.Player] = reason
+			elseif message.References then
+				attachReferences(session)
 			end
 		end
 	elseif #targets == 0 then

@@ -63,6 +63,8 @@ meaning between releases, and a retired code is not reused. The
 | `E0411` | Type arguments on a type that takes none, or the wrong number of them. |
 | `E0412` | A map key or set element that is not a whole number, a string or an enum. |
 | `E0413` | A map or set written where a type is used, instead of declared with `type`. |
+| `E0414` | An Instance reference that is not optional. |
+| `E0415` | An Instance class with the name of a type declared in the same namespace. |
 
 ## Messages and size limits
 
@@ -75,6 +77,7 @@ meaning between releases, and a retired code is not reused. The
 | `E0505` | An unreliable event that cannot fit in one unreliable packet. |
 | `E0506` | A message whose largest decode cost exceeds the per-packet limit. |
 | `E0507` | A request the server sends, an unreliable one, or a timeout outside 1 ms to 10 minutes. |
+| `E0508` | An unreliable event that carries an Instance reference. |
 
 ## Lockfile and protocol identity
 

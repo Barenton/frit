@@ -163,6 +163,11 @@ pub enum Type {
     CFrame,
     BrickColor,
     DateTime,
+    /// A reference to an instance, of the class if there is one. It takes no bytes: the
+    /// instance travels beside the packet. Only ever found inside an `Optional`.
+    Instance {
+        class: Option<String>,
+    },
     Array {
         element: Box<Type>,
         length: ArrayLength,
@@ -323,6 +328,49 @@ pub struct Schema {
 impl Schema {
     pub fn type_def(&self, id: TypeId) -> &TypeDef {
         &self.types[id.0]
+    }
+
+    /// Whether a value of the type can hold an Instance reference.
+    pub fn holds_reference(&self, ty: &Type) -> bool {
+        self.reference_in(ty, &mut vec![false; self.types.len()])
+    }
+
+    fn reference_in(&self, ty: &Type, seen: &mut [bool]) -> bool {
+        match ty {
+            Type::Instance { .. } => true,
+            Type::Array { element: inner, .. } | Type::Optional(inner) => {
+                self.reference_in(inner, seen)
+            }
+            Type::Named(id) => {
+                if std::mem::replace(&mut seen[id.0], true) {
+                    return false;
+                }
+                let fields = self.type_def(*id).kind.fields();
+                fields
+                    .into_iter()
+                    .any(|field| self.reference_in(&field.ty, seen))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the message's arguments can hold an Instance reference.
+    pub fn sends_references(&self, message: &Message) -> bool {
+        message
+            .arguments
+            .iter()
+            .any(|argument| self.holds_reference(&argument.ty))
+    }
+
+    /// Whether a request's reply can hold an Instance reference.
+    pub fn replies_with_references(&self, message: &Message) -> bool {
+        match message.request.as_ref().map(|request| &request.returns) {
+            Some(Returns::Value(ty)) => self.holds_reference(ty),
+            Some(Returns::Record(fields)) => {
+                fields.iter().any(|field| self.holds_reference(&field.ty))
+            }
+            Some(Returns::Nothing) | None => false,
+        }
     }
 
     /// Every namespace that declares something, in byte order.

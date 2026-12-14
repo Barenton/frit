@@ -248,6 +248,8 @@ pub fn type_text(schema: &Schema, ty: &Type) -> String {
         Type::CFrame => "CFrame".to_owned(),
         Type::BrickColor => "BrickColor".to_owned(),
         Type::DateTime => "DateTime".to_owned(),
+        Type::Instance { class: Some(class) } => format!("Instance<{class}>"),
+        Type::Instance { class: None } => "Instance".to_owned(),
         Type::Array { element, length } => match length {
             ArrayLength::Fixed(count) => format!("{}[{count}]", type_text(schema, element)),
             ArrayLength::Range(min, max) => format!("{}[{min}..{max}]", type_text(schema, element)),

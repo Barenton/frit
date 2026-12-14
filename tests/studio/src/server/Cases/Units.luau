@@ -61,27 +61,33 @@ local function packets()
 		push(outbox, id, 100, 5)
 	end
 	Check.Equal(Outbox.Bytes(outbox), 312, "queued bytes")
-	Check.Equal(packetSize(Outbox.Take(outbox, limits(250, 99, 99), 1000)), 208, "the byte limit")
-	Check.Equal(packetSize(Outbox.Take(outbox, limits(250, 99, 99), 1000)), 104, "the rest")
-	Check.Equal(Outbox.Take(outbox, limits(250, 99, 99), 1000), nil, "an empty queue")
+	Check.Equal(packetSize((Outbox.Take(outbox, limits(250, 99, 99), 1000))), 208, "the byte limit")
+	Check.Equal(packetSize((Outbox.Take(outbox, limits(250, 99, 99), 1000))), 104, "the rest")
+	Check.Equal((Outbox.Take(outbox, limits(250, 99, 99), 1000)), nil, "an empty queue")
 
 	for id = 1, 5 do
 		push(outbox, id, 0, 5)
 	end
-	Check.Equal(packetSize(Outbox.Take(outbox, limits(999, 2, 99), 1000)), 8, "the frame limit")
-	Check.Equal(packetSize(Outbox.Take(outbox, limits(999, 99, 10), 1000)), 8, "the cost limit")
-	Check.Equal(Outbox.Take(outbox, limits(999, 99, 99), 3), nil, "an allowance under one frame")
+	Check.Equal(packetSize((Outbox.Take(outbox, limits(999, 2, 99), 1000))), 8, "the frame limit")
+	Check.Equal(packetSize((Outbox.Take(outbox, limits(999, 99, 10), 1000))), 8, "the cost limit")
+	Check.Equal((Outbox.Take(outbox, limits(999, 99, 99), 3)), nil, "an allowance under one frame")
 	Check.Equal(outbox.Messages, 1, "a refused take removes nothing")
-	Check.Equal(packetSize(Outbox.Take(outbox, limits(999, 99, 99), 4)), 4, "an exact allowance")
+	Check.Equal(packetSize((Outbox.Take(outbox, limits(999, 99, 99), 4))), 4, "an exact allowance")
 	Check.Equal(Outbox.Bytes(outbox), 0, "bytes after the last take")
 end
 
--- Random pushes and takes against a plain list of the frames that should come out.
+-- Random pushes and takes against a plain list of the frames that should come out, and of
+-- the instances each of them refers to.
 local function queueModel()
 	local random = Random.new(7)
 	local outbox = Outbox.new()
 	local expected: { string } = {}
 	local costs: { number } = {}
+	local owed: { { Instance } } = {}
+	local pool: { Instance } = {}
+	for index = 1, 8 do
+		pool[index] = Instance.new("Folder")
+	end
 	local taken = 0
 
 	for step = 1, MODEL_STEPS do
@@ -89,6 +95,12 @@ local function queueModel()
 			local cost = random:NextInteger(0, 9)
 			table.insert(expected, push(outbox, step % 65536, random:NextInteger(0, 700), cost))
 			table.insert(costs, cost)
+			local references: { Instance } = {}
+			for _ = 1, math.max(0, random:NextInteger(-3, 3)) do
+				table.insert(references, pool[random:NextInteger(1, #pool)])
+			end
+			Outbox.Attach(outbox, references)
+			table.insert(owed, references)
 		else
 			local bound = limits(
 				random:NextInteger(4, 3000),
@@ -96,7 +108,7 @@ local function queueModel()
 				random:NextInteger(0, 30)
 			)
 			local allowance = random:NextInteger(0, 3000)
-			local packet = Outbox.Take(outbox, bound, allowance)
+			local packet, references = Outbox.Take(outbox, bound, allowance)
 			local nextFrame = expected[taken + 1]
 			if not packet then
 				local fits = nextFrame ~= nil
@@ -111,10 +123,12 @@ local function queueModel()
 			local cursor = 1
 			local frames = 0
 			local cost = 0
+			local wanted: { Instance } = {}
 			while cursor <= #text do
 				taken += 1
 				frames += 1
 				cost += costs[taken]
+				table.move(owed[taken], 1, #owed[taken], #wanted + 1, wanted)
 				local want = expected[taken]
 				if string.sub(text, cursor, cursor + #want - 1) ~= want then
 					error(`step {step}: frame {taken} came out changed or out of order`, 0)
@@ -127,6 +141,11 @@ local function queueModel()
 				or cost > bound.Cost
 			then
 				error(`step {step}: a packet of {#text} bytes, {frames} frames, cost {cost}`, 0)
+			end
+			if #wanted == 0 then
+				Check.Equal(references, nil, `step {step}: a packet that refers to nothing`)
+			else
+				Check.Same(references, wanted, `step {step}: the instances of a packet`)
 			end
 		end
 		Check.Equal(outbox.Messages, #expected - taken, `step {step}: queued messages`)

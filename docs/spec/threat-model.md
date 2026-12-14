@@ -37,7 +37,8 @@ forever or hold on to what it was given.
 
 | Threat | Defense |
 | --- | --- |
-| Arguments that are not a single buffer | Rejected before anything is read. |
+| Arguments that are not a single buffer | Rejected before anything is read. The one exception is a table beside a reliable packet, for a schema in which clients send Instance references. |
+| Something that is not an instance, or an instance of another class, where a reference goes | Each entry is checked as its reference is decoded. Any failure drops the whole packet. Entries no frame refers to are never read. |
 | Truncated or malformed frames, unknown IDs, trailing bytes | The packet's structure is verified in full before any payload is decoded. Any failure drops the whole packet. |
 | Messages sent in the wrong direction, on the wrong remote or before the handshake | Each frame's ID is checked against what this peer may send, on this remote, in this session state. |
 | Values outside the schema: out-of-range numbers, NaN, bad tags, overlong strings, invalid UTF-8 | Each value is checked as it is decoded. Any failure drops the whole packet. |

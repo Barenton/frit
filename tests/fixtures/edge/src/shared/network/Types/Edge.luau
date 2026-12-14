@@ -46,6 +46,11 @@ export type Inner = {
 	buffer: buffer,
 }
 
+export type Marker = {
+	id: number,
+	part: BasePart?,
+}
+
 export type Mode = "Off" | "On" | "Auto"
 
 export type Scores = { [string]: number }

@@ -1,6 +1,7 @@
 //! Decoders: each checks that the bytes are there, reads them and checks the value.
 
 use super::{beyond_minimum, Body};
+use crate::codegen::luau;
 use crate::layout::prefix_size;
 use crate::model::{ArrayLength, Type};
 
@@ -147,6 +148,18 @@ impl Body<'_, '_> {
                 self.code
                     .call(&format!("local {name} = "), &read, &[&b, &at]);
                 self.advance(24);
+                name
+            }
+            Type::Instance { class } => {
+                let read = self.wire_member("ReadReference");
+                let name = self.names.fresh(hint);
+                // The helper checks the class, which the type checker cannot see it do.
+                let (argument, cast) = match class {
+                    Some(class) => (luau::string(class), format!(" :: {class}?")),
+                    None => (String::new(), String::new()),
+                };
+                self.code
+                    .line(&format!("local {name} = {read}({argument}){cast}"));
                 name
             }
             Type::Array { element, length } => self.read_array(element, *length, hint, ahead),

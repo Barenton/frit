@@ -267,6 +267,8 @@ transport condition. `Fire` throws for:
 - text that is not valid UTF-8
 - an unknown enum or variant name
 - a missing required field
+- something that is not an instance, or is an instance of another class,
+  where a reference goes
 
 The line between the two kinds of failure: if the value is wrong, `Fire`
 throws. If the value is fine but the transport cannot take it now, `Fire`
@@ -405,8 +407,10 @@ drops the whole packet, and no listener runs for any part of it.
 1. **Session.** On the server, the player must have a session that is
    `AwaitingHello`, `Accepted` or `Ready`. Otherwise the call is dropped
    unread.
-2. **Shape.** The call must carry exactly one argument, a `buffer` of at least
-   4 bytes.
+2. **Shape.** The call must carry one argument, a `buffer` of at least 4
+   bytes. On the reliable remote it may carry a second, a table of the
+   instances the packet [refers to](wire.md#instance-references), if the
+   schema has a message in this direction that carries a reference.
 3. **Control.** If the first frame's ID is a control ID, the packet is handled
    by the [handshake](#handshake) rules and goes no further. A valid control
    packet is not charged against any budget, so traffic limits cannot stop a

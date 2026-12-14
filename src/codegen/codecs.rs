@@ -246,6 +246,7 @@ impl<'a> Writer<'a, '_> {
             | Type::Float { .. }
             | Type::Color3
             | Type::CFrame
+            | Type::Instance { .. }
             | Type::Named(_) => false,
         }
     }

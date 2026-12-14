@@ -94,6 +94,86 @@ function Messages.DecodeEcho(
 	return offset, everything
 end
 
+function Messages.EncodeHolder(b: buffer, offset: number, call: number, part: BasePart?): number
+	if type(call) ~= "number" or call % 1 ~= 0 or call < 0 or call > 4294967295 then
+		wire.Invalid("Edge.Holder call", "a whole number from 0 to 4294967295", call)
+	end
+	buffer.writeu32(b, offset, call)
+	if part == nil then
+		buffer.writeu8(b, offset + 4, 0)
+		offset += 5
+	else
+		buffer.writeu8(b, offset + 4, 1)
+		wire.Charge(1)
+		wire.WriteReference("Edge.Holder part", part, "BasePart")
+		offset += 5
+	end
+	return offset
+end
+
+function Messages.DecodeHolder(
+	b: buffer,
+	offset: number,
+	_limit: number
+): (number, number, BasePart?)
+	local call = buffer.readu32(b, offset)
+	local tag = buffer.readu8(b, offset + 4)
+	offset += 5
+	local part: BasePart?
+	if tag == 1 then
+		wire.Charge(1)
+		local present = wire.ReadReference("BasePart") :: BasePart?
+		part = present
+	elseif tag ~= 0 then
+		wire.Fail()
+	end
+	return offset, call, part
+end
+
+function Messages.EncodeHolderReply(b: buffer, offset: number, value: Player?): number
+	if value == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(1)
+		wire.WriteReference("the reply to Edge.Holder", value, "Player")
+		offset += 1
+	end
+	return offset
+end
+
+function Messages.DecodeHolderReply(
+	b: buffer,
+	offset: number,
+	limit: number
+): (number, number, number, Player?)
+	local call = buffer.readu32(b, offset)
+	local status = buffer.readu8(b, offset + 4)
+	offset += 5
+	if status ~= 0 then
+		if status > 4 then
+			wire.Fail()
+		end
+		return offset, call, status, nil
+	end
+	wire.Charge(1)
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local tag = buffer.readu8(b, offset)
+	offset += 1
+	local value: Player?
+	if tag == 1 then
+		wire.Charge(1)
+		local present = wire.ReadReference("Player") :: Player?
+		value = present
+	elseif tag ~= 0 then
+		wire.Fail()
+	end
+	return offset, call, 0, value
+end
+
 function Messages.EncodeNames(
 	b: buffer,
 	offset: number,
@@ -345,6 +425,172 @@ end
 
 function Messages.DecodeNothingBack(_b: buffer, offset: number, _limit: number): number
 	return offset
+end
+
+function Messages.EncodePointed(
+	b: buffer,
+	offset: number,
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+): number
+	if target == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(1)
+		wire.WriteReference("Edge.Pointed target", target, "BasePart")
+		offset += 1
+	end
+	if anything == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(1)
+		wire.WriteReference("Edge.Pointed anything", anything)
+		offset += 1
+	end
+	local count =
+		wire.ArrayLength("Edge.Pointed markers", markers, 0, 4, "an array of 0 to 4 elements")
+	buffer.writeu8(b, offset, count)
+	wire.Charge(count * 3)
+	offset += 1
+	for index = 1, count do
+		local item: EdgeTypes.Marker = markers[index]
+		offset = EdgeCodec.WriteMarker(b, offset, item)
+	end
+	return offset
+end
+
+function Messages.DecodePointed(
+	b: buffer,
+	offset: number,
+	limit: number
+): (number, BasePart?, Instance?, { EdgeTypes.Marker })
+	local tag = buffer.readu8(b, offset)
+	offset += 1
+	local target: BasePart?
+	if tag == 1 then
+		wire.Charge(1)
+		local present = wire.ReadReference("BasePart") :: BasePart?
+		target = present
+	elseif tag ~= 0 then
+		wire.Fail()
+	end
+	if offset + 2 > limit then
+		wire.Fail()
+	end
+	local tag2 = buffer.readu8(b, offset)
+	offset += 1
+	local anything: Instance?
+	if tag2 == 1 then
+		wire.Charge(1)
+		local present2 = wire.ReadReference()
+		anything = present2
+	elseif tag2 ~= 0 then
+		wire.Fail()
+	end
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local count = buffer.readu8(b, offset)
+	if count > 4 or offset + 1 + count * 2 > limit then
+		wire.Fail()
+	end
+	wire.Charge(count * 3)
+	offset += 1
+	local markers = table.create(count) :: { EdgeTypes.Marker }
+	for index = 1, count do
+		local item: EdgeTypes.Marker
+		item, offset = EdgeCodec.ReadMarker(b, offset, limit)
+		markers[index] = item
+	end
+	return offset, target, anything, markers
+end
+
+function Messages.EncodePointedBack(
+	b: buffer,
+	offset: number,
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+): number
+	if target == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(1)
+		wire.WriteReference("Edge.PointedBack target", target, "BasePart")
+		offset += 1
+	end
+	if anything == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(1)
+		wire.WriteReference("Edge.PointedBack anything", anything)
+		offset += 1
+	end
+	local count =
+		wire.ArrayLength("Edge.PointedBack markers", markers, 0, 4, "an array of 0 to 4 elements")
+	buffer.writeu8(b, offset, count)
+	wire.Charge(count * 3)
+	offset += 1
+	for index = 1, count do
+		local item: EdgeTypes.Marker = markers[index]
+		offset = EdgeCodec.WriteMarker(b, offset, item)
+	end
+	return offset
+end
+
+function Messages.DecodePointedBack(
+	b: buffer,
+	offset: number,
+	limit: number
+): (number, BasePart?, Instance?, { EdgeTypes.Marker })
+	local tag = buffer.readu8(b, offset)
+	offset += 1
+	local target: BasePart?
+	if tag == 1 then
+		wire.Charge(1)
+		local present = wire.ReadReference("BasePart") :: BasePart?
+		target = present
+	elseif tag ~= 0 then
+		wire.Fail()
+	end
+	if offset + 2 > limit then
+		wire.Fail()
+	end
+	local tag2 = buffer.readu8(b, offset)
+	offset += 1
+	local anything: Instance?
+	if tag2 == 1 then
+		wire.Charge(1)
+		local present2 = wire.ReadReference()
+		anything = present2
+	elseif tag2 ~= 0 then
+		wire.Fail()
+	end
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local count = buffer.readu8(b, offset)
+	if count > 4 or offset + 1 + count * 2 > limit then
+		wire.Fail()
+	end
+	wire.Charge(count * 3)
+	offset += 1
+	local markers = table.create(count) :: { EdgeTypes.Marker }
+	for index = 1, count do
+		local item: EdgeTypes.Marker
+		item, offset = EdgeCodec.ReadMarker(b, offset, limit)
+		markers[index] = item
+	end
+	return offset, target, anything, markers
 end
 
 function Messages.EncodeSend(b: buffer, offset: number, everything: EdgeTypes.Everything): number

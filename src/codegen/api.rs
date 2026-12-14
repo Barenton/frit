@@ -20,6 +20,11 @@ const FRAME_HEADER: u64 = 4;
 /// Whether a message's sending functions encode it in the batch it leaves in. It has to be
 /// batched, and its largest frame has to fit a packet, so that a batch two packets long
 /// always has room behind what it holds.
+/// Whether the protocol marks the message as carrying references.
+fn carries_references(schema: &Schema, message: &Message) -> bool {
+    schema.sends_references(message) || schema.replies_with_references(message)
+}
+
 fn encodes_in_place(message: &Message, extent: Extent, limits: &Limits) -> bool {
     message.batch && extent.max_size + FRAME_HEADER <= limits.unreliable_packet
 }
@@ -103,6 +108,7 @@ pub fn namespace_module(
                 in_place: false,
                 uses: &mut uses,
                 id: *id,
+                references: carries_references(schema, message),
             };
             match side {
                 Side::Client => {
@@ -134,6 +140,7 @@ pub fn namespace_module(
             in_place: encodes_in_place(message, *extent, limits),
             uses: &mut uses,
             id: *id,
+            references: carries_references(schema, message),
         };
         if message.from == side {
             match side {
@@ -254,7 +261,8 @@ struct Locals {
 struct Uses {
     scratch: bool,
     batch: bool,
-    /// The decode cost an encoder adds up, for a message whose cost depends on its values.
+    /// The wire helpers: the decode cost an encoder adds up, for a message whose cost
+    /// depends on its values, and the list of instances a message refers to.
     cost: bool,
     /// The buffer library under another name.
     library: bool,
@@ -279,9 +287,23 @@ struct Event<'a, 'r> {
     in_place: bool,
     uses: &'r mut Uses,
     id: u32,
+    /// Whether the message or its reply can carry Instance references.
+    references: bool,
 }
 
 impl Event<'_, '_> {
+    /// Starts the list of instances an encoder adds to. The transport queues that list
+    /// with every frame of a message that is marked as carrying references, so each of
+    /// those starts it, whichever direction its references travel. An encoder that threw
+    /// may have left some behind.
+    fn clear_references(&mut self) {
+        if self.references {
+            self.uses.cost = true;
+            self.code
+                .line(&format!("{}.ClearReferences()", self.locals.wire));
+        }
+    }
+
     /// The message's arguments as parameters, and the names in scope beside them.
     fn parameters(&mut self) -> (Vec<String>, Names) {
         let mut names = self.module_names.clone();
@@ -591,6 +613,7 @@ impl Event<'_, '_> {
             self.code.line(&format!("{wire}.ClearCost()"));
             format!("{} + {wire}.Cost()", extent.min_cost)
         };
+        self.clear_references();
         let mut arguments = vec![self.locals.scratch.as_str(), PAYLOAD_START];
         arguments.extend(
             self.message
@@ -644,6 +667,7 @@ impl Event<'_, '_> {
             self.code.line(&format!("{wire}.ClearCost()"));
             format!("{} + {wire}.Cost()", extent.min_cost)
         };
+        self.clear_references();
         let mut arguments = vec![self.locals.scratch.as_str(), PAYLOAD_START, call.as_str()];
         arguments.extend(
             self.message

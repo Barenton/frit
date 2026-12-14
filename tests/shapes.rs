@@ -124,7 +124,7 @@ const EXPECTED_REFUSALS: [&str; 2] = ["E0309", "E0406"];
 
 /// How many of the schemas build. The seeds are fixed, so a different number means the
 /// compiler now accepts or refuses something it did not.
-const EXPECTED_BUILDS: u64 = 133;
+const EXPECTED_BUILDS: u64 = 135;
 
 struct Random(u64);
 
@@ -199,6 +199,12 @@ impl Writer {
         }
         if self.random.chance(20) {
             text.push('?');
+        }
+        if self.random.chance(4) {
+            return self
+                .random
+                .pick(&["Instance?", "Instance<BasePart>?", "Instance<Player>?"])
+                .to_owned();
         }
         text
     }

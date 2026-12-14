@@ -12,7 +12,7 @@ use crate::syntax::lexer::{unescape, Token, TokenKind};
 const DECLARATION_KEYWORDS: [&str; 6] = ["struct", "enum", "union", "type", "event", "request"];
 
 /// Words that cannot be used as a name anywhere.
-const RESERVED_WORDS: [&str; 9] = [
+const RESERVED_WORDS: [&str; 8] = [
     "import",
     "namespace",
     "struct",
@@ -21,7 +21,6 @@ const RESERVED_WORDS: [&str; 9] = [
     "type",
     "event",
     "request",
-    "Instance",
 ];
 
 pub fn parse(
@@ -763,10 +762,6 @@ mod tests {
         assert_eq!(codes("namespace A namespace B"), [Code::DuplicateNamespace]);
         assert_eq!(
             codes("namespace A struct event { a: u8 }"),
-            [Code::ReservedWord]
-        );
-        assert_eq!(
-            codes("namespace A struct S { a: Instance }"),
             [Code::ReservedWord]
         );
         assert_eq!(

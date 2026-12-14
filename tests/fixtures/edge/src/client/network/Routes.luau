@@ -37,6 +37,8 @@ local decoders: { [number]: Decoder } = {
 	[45] = messages.Calls.DecodeSlowReply :: Decoder,
 	[46] = messages.Calls.DecodeSplitReply :: Decoder,
 	[47] = messages.Calls.DecodeWaitReply :: Decoder,
+	[50] = messages.Edge.DecodeHolderReply :: Decoder,
+	[52] = messages.Edge.DecodePointedBack :: Decoder,
 }
 
 return table.freeze({

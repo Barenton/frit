@@ -5,6 +5,10 @@
 -- An encoder writes one frame into the scratch buffer and throws when a value does not fit
 -- the schema. A decoder reads from a packet and calls `Fail` when the bytes are not a valid
 -- message, which unwinds to the transport's protected call.
+--
+-- Instances cannot be written into a buffer. An encoder adds each one a frame refers to
+-- to `References`, which the transport sends beside the packet, and a decoder takes them
+-- from the array that arrived in the order the frames were written.
 
 export type Failure = "Malformed" | "OverCost"
 
@@ -19,6 +23,12 @@ local scratch = buffer.create(SCRATCH_SIZE)
 local cost = 0
 local costLimit = math.huge
 local lastCharge = 0
+
+local NO_REFERENCES = table.freeze({} :: { unknown })
+
+local outgoing: { Instance } = {}
+local incoming = NO_REFERENCES
+local incomingNext = 1
 
 local function describe(value: unknown): string
 	local kind = typeof(value)
@@ -155,6 +165,37 @@ local function writeCFrame(b: buffer, offset: number, what: string, value: unkno
 	end
 end
 
+local function clearReferences()
+	table.clear(outgoing)
+end
+
+local function writeReference(what: string, value: unknown, class: string?)
+	if typeof(value) ~= "Instance" or (class and not (value :: Instance):IsA(class)) then
+		invalid(what, if class then `an instance of class {class}` else "an instance", value)
+	end
+	table.insert(outgoing, value :: Instance)
+end
+
+-- Gives the decoders the array that came with a packet, or nothing to forget the last one.
+local function setReferences(references: { unknown }?)
+	incoming = references or NO_REFERENCES
+	incomingNext = 1
+end
+
+-- The next instance of the packet, or nil when the receiver does not have it. The engine
+-- leaves a hole in the array for one that has not replicated or no longer exists.
+local function readReference(class: string?): Instance?
+	local value = incoming[incomingNext]
+	incomingNext += 1
+	if value == nil then
+		return nil
+	end
+	if typeof(value) ~= "Instance" or (class and not (value :: Instance):IsA(class)) then
+		fail()
+	end
+	return value :: Instance
+end
+
 -- The caller has checked that 24 bytes are there.
 local function readCFrame(b: buffer, offset: number): CFrame
 	local px = buffer.readf32(b, offset)
@@ -198,4 +239,9 @@ return table.freeze({
 	ArrayLength = arrayLength,
 	WriteCFrame = writeCFrame,
 	ReadCFrame = readCFrame,
+	References = outgoing,
+	ClearReferences = clearReferences,
+	WriteReference = writeReference,
+	SetReferences = setReferences,
+	ReadReference = readReference,
 })

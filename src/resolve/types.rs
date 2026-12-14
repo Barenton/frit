@@ -25,6 +25,7 @@ pub(super) enum Builtin {
     DateTime,
     Map,
     Set,
+    Instance,
 }
 
 pub(super) fn builtin(name: &str) -> Option<Builtin> {
@@ -48,6 +49,7 @@ pub(super) fn builtin(name: &str) -> Option<Builtin> {
         "DateTime" => Builtin::DateTime,
         "map" => Builtin::Map,
         "set" => Builtin::Set,
+        "Instance" => Builtin::Instance,
         _ => return None,
     })
 }
@@ -328,6 +330,9 @@ impl<'a> Resolver<'a> {
                     self.unnamed_collection(file, ty);
                     return None;
                 }
+                if matches!(kind, Builtin::Instance) {
+                    return self.instance(file, ty).map(|resolved| (resolved, 0));
+                }
                 if !self.takes_no_arguments(file, ty) {
                     return None;
                 }
@@ -465,8 +470,8 @@ impl<'a> Resolver<'a> {
                     _ => Type::CFrame,
                 })
             }
-            Builtin::Map | Builtin::Set => {
-                unreachable!("a map or set is refused before its bound is read")
+            Builtin::Map | Builtin::Set | Builtin::Instance => {
+                unreachable!("a map, a set or a reference is resolved before this")
             }
             Builtin::Int(kind) => {
                 let (min, max) = match constraint {

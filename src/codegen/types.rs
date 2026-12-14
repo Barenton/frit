@@ -125,6 +125,7 @@ impl<'a> Printer<'a> {
             Type::CFrame => "CFrame".to_owned(),
             Type::BrickColor => "BrickColor".to_owned(),
             Type::DateTime => "DateTime".to_owned(),
+            Type::Instance { class } => class.clone().unwrap_or_else(|| "Instance".to_owned()),
             Type::Array { element, .. } => format!("{{ {} }}", self.ty(element)),
             Type::Optional(inner) => format!("{}?", self.ty(inner)),
             Type::Named(id) => {

@@ -203,6 +203,7 @@ Type expressions are written without spaces:
 | Union | `union(A{name:T},B)` |
 | Map, set | `map<K,V>(0..64)`, `set<K>(1..32)`, always with both bounds |
 | Roblox types | `Vector2`, `Vector3`, `Color3`, `CFrame`, `BrickColor`, `DateTime` |
+| Instance reference | `Instance<BasePart>`, or `Instance` for any class |
 
 A message line is `message`, the ID, the fully qualified name, the sender, the
 delivery mode and the argument tuple, separated by single spaces. A request's

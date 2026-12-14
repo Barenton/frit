@@ -8,6 +8,8 @@ local messages2 = require(shared2.Messages.Edge)
 local transport2 = require(script.Parent.Transport)
 local wire2 = require(shared2.Runtime.Wire)
 
+export type HolderHandler = (player2: Player, part: BasePart?) -> Player?
+
 local SCRATCH2 = wire2.Scratch
 
 local Edge = {
@@ -16,10 +18,13 @@ local Edge = {
 	Counted = {},
 	CountedBack = {},
 	Echo = {},
+	Holder = {},
 	Names = {},
 	NamesBack = {},
 	Nothing = {},
 	NothingBack = {},
+	Pointed = {},
+	PointedBack = {},
 	Send = {},
 	Sparse = {},
 	SparseBack = {},
@@ -135,6 +140,10 @@ function Edge.Echo.FireList(
 	wire2.ClearCost()
 	local frameEnd2 = messages2.EncodeEcho(SCRATCH2, 4, everything)
 	return transport2.CommitList(20, frameEnd2, 45 + wire2.Cost())
+end
+
+function Edge.Holder.Handle(handler: HolderHandler): () -> ()
+	return transport2.Handle(50, handler, messages2.EncodeHolderReply)
 end
 
 function Edge.Names.On(listener: (
@@ -282,6 +291,62 @@ function Edge.NothingBack.FireList(
 	return transport2.CommitList(24, frameEnd2, 0)
 end
 
+function Edge.Pointed.On(listener: (
+	player2: Player,
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+) -> ()): () -> ()
+	return transport2.On(51, listener)
+end
+
+function Edge.PointedBack.Fire(
+	player2: Player,
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+): (boolean, transport2.SendError?)
+	local reason2: transport2.SendError? = transport2.Begin(player2)
+	if reason2 then
+		return false, reason2
+	end
+	wire2.ClearCost()
+	wire2.ClearReferences()
+	local frameEnd2 = messages2.EncodePointedBack(SCRATCH2, 4, target, anything, markers)
+	return transport2.Commit(52, frameEnd2, 3 + wire2.Cost())
+end
+
+function Edge.PointedBack.FireAll(
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+): (boolean, transport2.MultiSendError?, transport2.SendFailures?)
+	local reason2: transport2.SendError? = transport2.StateError()
+	if reason2 then
+		return false, reason2, nil
+	end
+	wire2.ClearCost()
+	wire2.ClearReferences()
+	local frameEnd2 = messages2.EncodePointedBack(SCRATCH2, 4, target, anything, markers)
+	return transport2.CommitAll(52, frameEnd2, 3 + wire2.Cost())
+end
+
+function Edge.PointedBack.FireList(
+	players2: transport2.Recipients,
+	target: BasePart?,
+	anything: Instance?,
+	markers: { EdgeTypes.Marker }
+): (boolean, transport2.MultiSendError?, transport2.SendFailures?)
+	local reason2: transport2.SendError? = transport2.BeginList(players2)
+	if reason2 then
+		return false, reason2, nil
+	end
+	wire2.ClearCost()
+	wire2.ClearReferences()
+	local frameEnd2 = messages2.EncodePointedBack(SCRATCH2, 4, target, anything, markers)
+	return transport2.CommitList(52, frameEnd2, 3 + wire2.Cost())
+end
+
 function Edge.Send.On(listener: (player2: Player, everything: EdgeTypes.Everything) -> ()): () -> ()
 	return transport2.On(25, listener)
 end
@@ -358,10 +423,13 @@ table.freeze(Edge.BigBack)
 table.freeze(Edge.Counted)
 table.freeze(Edge.CountedBack)
 table.freeze(Edge.Echo)
+table.freeze(Edge.Holder)
 table.freeze(Edge.Names)
 table.freeze(Edge.NamesBack)
 table.freeze(Edge.Nothing)
 table.freeze(Edge.NothingBack)
+table.freeze(Edge.Pointed)
+table.freeze(Edge.PointedBack)
 table.freeze(Edge.Send)
 table.freeze(Edge.Sparse)
 table.freeze(Edge.SparseBack)

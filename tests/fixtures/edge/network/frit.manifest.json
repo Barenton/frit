@@ -2,7 +2,7 @@
   "version": 1,
   "compiler": "0.1.0",
   "wire_version": 2,
-  "fingerprint": "b7e96bff4294615273064264532c6cd2",
+  "fingerprint": "e6632d8feaba1ac6624effb46e185e53",
   "entry": "network/main.frit",
   "lockfile": "network/frit.lock",
   "sources": [
@@ -257,6 +257,21 @@
         {
           "name": "buffer",
           "type": "bytes(4..16)"
+        }
+      ]
+    },
+    {
+      "name": "Edge.Marker",
+      "kind": "struct",
+      "source": "network/main.frit",
+      "fields": [
+        {
+          "name": "id",
+          "type": "u8"
+        },
+        {
+          "name": "part",
+          "type": "Instance<BasePart>?"
         }
       ]
     },
@@ -1383,6 +1398,104 @@
       "decode_cost": {
         "min": 2,
         "max": 607
+      },
+      "rate": null
+    },
+    {
+      "id": 50,
+      "kind": "request",
+      "name": "Edge.Holder",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "part",
+          "type": "Instance<BasePart>?"
+        }
+      ],
+      "payload_bytes": {
+        "min": 5,
+        "max": 5
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 3
+      },
+      "rate": null,
+      "returns": "Instance<Player>?",
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 6
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 4
+      }
+    },
+    {
+      "id": 51,
+      "kind": "event",
+      "name": "Edge.Pointed",
+      "source": "network/main.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "target",
+          "type": "Instance<BasePart>?"
+        },
+        {
+          "name": "anything",
+          "type": "Instance?"
+        },
+        {
+          "name": "markers",
+          "type": "Edge.Marker[0..4]"
+        }
+      ],
+      "payload_bytes": {
+        "min": 3,
+        "max": 11
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 21
+      },
+      "rate": null
+    },
+    {
+      "id": 52,
+      "kind": "event",
+      "name": "Edge.PointedBack",
+      "source": "network/main.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "target",
+          "type": "Instance<BasePart>?"
+        },
+        {
+          "name": "anything",
+          "type": "Instance?"
+        },
+        {
+          "name": "markers",
+          "type": "Edge.Marker[0..4]"
+        }
+      ],
+      "payload_bytes": {
+        "min": 3,
+        "max": 11
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 21
       },
       "rate": null
     }

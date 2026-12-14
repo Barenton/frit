@@ -137,3 +137,21 @@ event CountedBack {
     from: server,
     data: (index: u32),
 }
+
+struct Marker { id: u8, part: Instance<BasePart>? }
+
+event Pointed {
+    from: client,
+    data: (target: Instance<BasePart>?, anything: Instance?, markers: Marker[..4]),
+}
+
+event PointedBack {
+    from: server,
+    data: (target: Instance<BasePart>?, anything: Instance?, markers: Marker[..4]),
+}
+
+request Holder {
+    from: client,
+    data: (part: Instance<BasePart>?),
+    returns: Instance<Player>?,
+}

@@ -92,6 +92,8 @@ codes! {
     InvalidTypeArguments = "E0411", "Type arguments on a type that takes none, or the wrong number of them.";
     InvalidKey = "E0412", "A map key or set element that is not a whole number, a string or an enum.";
     UnnamedCollection = "E0413", "A map or set written where a type is used, instead of declared with `type`.";
+    RequiredReference = "E0414", "An Instance reference that is not optional.";
+    ClassNameTaken = "E0415", "An Instance class with the name of a type declared in the same namespace.";
 
     PropertyNotAllowed = "E0501", "A property that this kind of message does not accept.";
     InvalidRate = "E0502", "A rate outside 1 to 10,000, or on an event the server sends.";
@@ -100,6 +102,7 @@ codes! {
     UnreliableTooLarge = "E0505", "An unreliable event that cannot fit in one unreliable packet.";
     DecodeCostTooHigh = "E0506", "A message whose largest decode cost exceeds the per-packet limit.";
     InvalidRequest = "E0507", "A request the server sends, an unreliable one, or a timeout outside 1 ms to 10 minutes.";
+    UnreliableReference = "E0508", "An unreliable event that carries an Instance reference.";
 
     LockfileSyntax = "E0601", "A lockfile that does not parse or has an unknown version.";
     LockfileNext = "E0602", "A lockfile whose `next` is missing or out of range.";

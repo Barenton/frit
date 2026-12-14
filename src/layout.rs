@@ -264,6 +264,7 @@ fn type_extent(ty: &Type, named: &dyn Fn(usize) -> Extent) -> Extent {
         Type::CFrame => Extent::fixed(24),
         Type::BrickColor => Extent::fixed(2),
         Type::DateTime => Extent::fixed(8),
+        Type::Instance { .. } => Extent::fixed(0),
         Type::Array { element, length } => {
             let element = type_extent(element, named);
             let prefix = match length {

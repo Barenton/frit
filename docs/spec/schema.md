@@ -38,9 +38,9 @@ identifier. Numbers have no leading zeros, and an integer that does not fit in
 64 bits is an error.
 
 `import`, `namespace`, `struct`, `enum`, `union`, `type`, `event` and `request`
-are reserved and cannot be used as names. `Instance` is reserved for a future
-type. The built-in type names, from `bool` to `DateTime`, and `map` and `set`
-cannot be given to a declaration. Property names such as `from` and `data`, and the
+are reserved and cannot be used as names. The built-in type names, from `bool`
+to `DateTime`, and `map`, `set` and `Instance` cannot be given to a
+declaration. Property names such as `from` and `data`, and the
 words `client`, `server`, `reliable` and `unreliable`, have their meaning only
 inside a message body and are otherwise ordinary identifiers.
 
@@ -76,7 +76,8 @@ property    = "from" ":" ( "client" | "server" )
 tuple       = "(" [ fields ] ")" ;
 
 type        = base { "?" | "[" length "]" } ;
-base        = builtin [ "(" constraint ")" ] | identifier [ "." identifier ] ;
+base        = builtin [ "(" constraint ")" ] | identifier [ "." identifier ]
+            | "Instance" [ "<" identifier ">" ] ;
 builtin     = "bool" | "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "f32" | "f64"
             | "string" | "bytes" | "Vector2" | "Vector3" | "Color3" | "CFrame"
             | "BrickColor" | "DateTime" ;
@@ -386,6 +387,7 @@ bytes. A decoder refuses a key that appears twice.
 | `CFrame` | `CFrame` | position and rotation stored as six `f32` |
 | `BrickColor` | `BrickColor` | stored as its number |
 | `DateTime` | `DateTime` | stored as milliseconds since the Unix epoch |
+| `Instance<Class>?` | `Class?` | travels beside the packet, see [Instance references](#instance-references) |
 
 `Color3` is lossy. Each channel is rounded to the nearest of 256 steps, so a
 decoded channel can differ from the original by about 0.002.
@@ -398,8 +400,42 @@ Studio was under a tenth of that.
 All other types round-trip exactly, given that `f32` values were single
 precision to begin with.
 
-Typed `Instance` references are planned for 1.0 and are not part of this
-version.
+### Instance references
+
+`Instance<Class>?` is a reference to an instance of that Roblox class or of a
+class that inherits from it, and `Instance?` to an instance of any class. The
+Luau type is the class, so `Instance<BasePart>?` is `BasePart?`.
+
+```text
+event Hit { from: client, data: (target: Instance<BasePart>?, at: Vector3) }
+
+struct Seat { index: u8, occupant: Instance<Player>? }
+```
+
+A reference is always optional, and leaving out the `?` is an error. The
+receiver gets `nil` for an instance it does not have: one that has not
+replicated to it yet, was destroyed on the way, is not replicated to clients
+at all, or exists only on the client that sent it. The sender cannot rule that
+out, so the receiving code has to handle `nil` every time. When the receiver
+needs to know which thing was meant even without the instance, send an ID
+beside the reference.
+
+A consequence is that a reference cannot be an array element, a map value or
+a key, since none of those can be optional. Put it in a struct to send
+several.
+
+The class is a name the compiler takes as written. A name that is not a Roblox
+class is reported by the Luau type checker in the generated code, and every
+send of the field fails. A class cannot have the name of a type declared in
+the same namespace, since the generated types for a namespace are one module
+in which that name means the declared type.
+
+An encoder refuses a value that is not an instance, or not one of the class.
+A decoder refuses an instance of another class, which only a modified sender
+can produce.
+
+Only reliable messages carry references. A reference in an unreliable event
+is an error.
 
 ### Recursion and nesting
 

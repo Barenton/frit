@@ -727,6 +727,63 @@ fn maps_and_sets_resolve() {
 }
 
 #[test]
+fn instance_references() {
+    let schema = schema_of(&with_event(
+        "struct S { any: Instance?, part: Instance<BasePart>? }",
+    ));
+    assert_eq!(
+        field_type(&schema, "S", "any"),
+        Type::Optional(Box::new(Type::Instance { class: None }))
+    );
+    assert_eq!(
+        field_type(&schema, "S", "part"),
+        Type::Optional(Box::new(Type::Instance {
+            class: Some("BasePart".to_owned())
+        }))
+    );
+
+    let field = |ty: &str| codes(&with_event(&format!("struct S {{ a: {ty} }}")));
+    assert_eq!(field("Instance"), [Code::RequiredReference]);
+    assert_eq!(field("Instance<Part>"), [Code::RequiredReference]);
+    assert_eq!(field("Instance[2]"), [Code::RequiredReference]);
+    assert_eq!(field("Instance?[2]"), [Code::InvalidOptional]);
+    assert_eq!(field("Instance(3)?"), [Code::InvalidConstraint]);
+    for argument in [
+        "u8",
+        "part",
+        "Part, Model",
+        "Other.Part",
+        "Part?",
+        "Part<u8>",
+    ] {
+        assert_eq!(
+            field(&format!("Instance<{argument}>?")),
+            [Code::InvalidTypeArguments],
+            "{argument}"
+        );
+    }
+    assert_eq!(
+        codes(&with_event("struct Instance { a: u8 }")),
+        [Code::ReservedName]
+    );
+    assert_eq!(
+        codes(&with_event(
+            "struct Part { a: u8 }\nstruct S { a: Instance<Part>? }"
+        )),
+        [Code::ClassNameTaken]
+    );
+
+    let unreliable = |data: &str| {
+        codes(&format!(
+            "namespace A\nstruct S {{ a: Instance? }}\nunion U {{ One {{ s: S[..2] }}, Two }}\nevent E {{ from: server, delivery: unreliable, data: ({data}) }}"
+        ))
+    };
+    assert_eq!(unreliable("a: Instance?"), [Code::UnreliableReference]);
+    assert_eq!(unreliable("a: U?"), [Code::UnreliableReference]);
+    assert_eq!(unreliable("a: u8"), []);
+}
+
+#[test]
 fn map_and_set_rules() {
     let declared = |target: &str| {
         codes(&with_event(&format!(

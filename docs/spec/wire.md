@@ -35,6 +35,10 @@ packet = frame { frame }
 frame  = id:u16  length:u16  payload:length bytes
 ```
 
+A reliable call can carry a second argument beside the packet: an array of the
+instances its frames [refer to](#instance-references). A call whose frames
+refer to none has no second argument.
+
 `id` is a message ID. `length` is the size of the payload that follows, from 0
 to 65,535. A frame's payload must be consumed exactly by its decoder. Bytes
 left over, or a decoder that needs more than `length`, make the packet
@@ -179,6 +183,7 @@ compiler produced.
 | `CFrame` | 24 | Position as `x:f32 y:f32 z:f32`, then rotation as an axis-angle vector `rx:f32 ry:f32 rz:f32` |
 | `BrickColor` | 2 | `BrickColor.Number` as `u16`. A number that names no color is malformed. |
 | `DateTime` | 8 | `DateTime.UnixTimestampMillis` as `f64`. A value that is not a whole number from -17,987,443,200,000 to 253,402,300,799,999, the years 1400 to 9999, is malformed. |
+| `Instance<Class>` | 0 | Nothing in the payload. The instance is the next entry of the array beside the packet. |
 
 An alias is encoded as its target.
 
@@ -263,6 +268,45 @@ the wire.
 Entries are in no particular order. A decoder treats a count outside the
 declared bounds and a key it has already read as malformed.
 
+### Instance references
+
+An instance cannot be written into a buffer, so it travels in an array that is
+the remote call's second argument. A reference is always inside an optional,
+whose byte says whether the sender set it. When it did, the instance is
+appended to the array. The array therefore holds the instances of every frame
+in the packet, in the order the frames and their fields were written, and
+nothing in a payload points into it. A decoder takes the next entry each time
+it reads a reference that is set. Every frame of a packet is decoded, in
+order, before any listener runs, which keeps the two in step.
+
+The engine replaces an instance the receiver does not have with `nil`, which
+leaves a hole in the array and the other entries where they were. That entry
+decodes as `nil`. So does an entry past the end of the array, and every
+reference of a packet that came without an array. An entry that is not an
+instance, or is an instance of another class than the reference names, is
+malformed.
+
+A call with a second argument that is not a table is malformed, and so is any
+second argument on the unreliable remote, or in a direction in which the
+schema has no message that carries a reference.
+
+This did not change the wire version. A schema without references encodes
+exactly as before, and a reference changes the fingerprint of a schema that
+has one.
+
+What the engine does with the array was checked in Studio 0.750, with a
+buffer as the first argument, in both directions:
+
+- An instance the receiver does not have arrives as `nil` and leaves a hole.
+  The other entries keep their indexes, and `#` of the array cannot be
+  trusted.
+- An instance created just before the call can lose the race with its own
+  replication and arrive as `nil`.
+- An `InstanceHandle` always arrives. Its `Get` returns `nil` where the plain
+  instance would have been `nil`, and starts returning the instance once it
+  replicates. A handle to an instance that exists only on the sending client
+  stays empty on the server.
+
 ### Minimum sizes
 
 Every type occupies at least one byte, since structs have at least one field
@@ -311,28 +355,12 @@ The limits that use this cost are in [runtime behavior](runtime.md#limits).
 This is an outline, recorded so that the format leaves room for it. It is not
 part of the format yet and can change before it ships.
 
-**Instance references.** Instances cannot be written into a buffer. A reliable
-call would pass a second argument, an array of instances, and the payload would
-hold an index into that array. This changes the wire version.
-
-What the engine does with that array was checked in Studio 0.750, with a
-buffer as the first argument on both kinds of remote and in both directions:
-
-- An instance the receiver does not have arrives as `nil` and leaves a hole
-  in the array. The other entries keep their indexes, so an index in the
-  payload still finds the right one, and `#` of the array cannot be trusted.
-- An instance created just before the call can lose the race with its own
-  replication and arrive as `nil`.
-- An `InstanceHandle` always arrives, so an array of them has no holes. Its
-  `Get` returns `nil` where the plain instance would have been `nil`, and
-  starts returning the instance once it replicates. A handle to an instance
-  that exists only on the sending client stays empty on the server.
-- An unreliable call carried 32 handles beside a buffer of 800 bytes.
-
-So a reference always decodes to an optional value: nothing the sender does
-can promise that the receiver has the instance. Plain instances are enough for
-that and work on every engine version. Handles would add a way to wait for an
-instance that has not arrived yet, as a separate type.
+**References that wait.** A reference decodes to `nil` when its instance has
+not reached the receiver yet. An `InstanceHandle` crosses in that case and
+gives the instance once it replicates, so a second reference type could hand
+the receiver a handle to wait on. An unreliable call carried 32 handles beside
+a buffer of 800 bytes in Studio 0.750, so that type might also lift the rule
+that references are reliable only.
 
 **Unreliable events that arrive in order.** The engine delivers unreliable
 calls in any order. An event that only ever wants the newest value, such as a

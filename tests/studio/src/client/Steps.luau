@@ -1,7 +1,9 @@
 --!strict
 -- What a test client can be asked to do. A step returns plain values, or throws.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Tests = ReplicatedStorage.Tests
 local playerScripts = script.Parent.Parent
@@ -55,6 +57,14 @@ local function event(path: string): any
 		node = node[name]
 	end
 	return node
+end
+
+-- What an instance is, in words that mean the same on the server.
+local function describe(instance: Instance?): string
+	if not instance then
+		return "nil"
+	end
+	return if instance:IsA("Player") then "Player" else instance.Name
 end
 
 local function remote(network: string, name: string): any
@@ -252,6 +262,54 @@ function steps.fireAroundBadValue(first: number, second: number): string
 	return tostring(problem)
 end
 
+function steps.has(name: string): boolean
+	return Workspace:FindFirstChild(name) ~= nil
+end
+
+-- What each `PointedBack` brought: its target, its other instance and each marker's part.
+function steps.pointed(): { string }
+	local lines = {}
+	for _, arguments in received.PointedBack do
+		local parts = {}
+		for _, marker in arguments[3] do
+			table.insert(parts, `{marker.id}={describe(marker.part)}`)
+		end
+		local target, anything = describe(arguments[1]), describe(arguments[2])
+		table.insert(lines, `{target} {anything} {table.concat(parts, ",")}`)
+	end
+	return lines
+end
+
+-- Fires `Pointed` with instances the server has and one it does not, around a frame that
+-- refers to nothing and a value that is refused. Returns what the refused one threw.
+function steps.firePointed(): string
+	local seen = Workspace:FindFirstChild("FritSeen") :: BasePart
+	local folder = Workspace:FindFirstChild("FritFolder")
+	local mine = Instance.new("Part")
+	mine.Parent = Workspace
+	local pointed = EdgeNetwork.Edge.Pointed
+	pointed.Fire(seen, folder, { { id = 1, part = seen }, { id = 2 }, { id = 3, part = mine } })
+	EdgeNetwork.Edge.Counted.Fire(5)
+	pointed.Fire(mine, Players.LocalPlayer, {})
+	local ok, problem = pcall(pointed.Fire :: any, seen, "text", {})
+	Check.Equal(ok, false, "firing something that is not an instance")
+	pointed.Fire(nil, folder, {})
+	EdgeNetwork.Flush()
+	mine:Destroy()
+	return tostring(problem)
+end
+
+-- Fires `Pointed` many times in one flush. The marker's ID says which instance goes with it.
+function steps.firePointedRun(count: number)
+	local seen = Workspace:FindFirstChild("FritSeen") :: BasePart
+	local folder = Workspace:FindFirstChild("FritFolder")
+	for index = 1, count do
+		local anything = if index % 2 == 0 then seen else folder
+		EdgeNetwork.Edge.Pointed.Fire(nil, anything, { { id = index % 256, part = seen } })
+	end
+	EdgeNetwork.Flush()
+end
+
 function steps.count(name: string): number
 	return #received[name]
 end
@@ -364,6 +422,11 @@ function steps.raw(network: string, remoteName: string, packets: { buffer })
 	for _, packet in packets do
 		target:FireServer(packet)
 	end
+end
+
+-- Fires one packet with something beside it, without going through Frit.
+function steps.rawBeside(network: string, packet: buffer, beside: any)
+	remote(network, "Reliable"):FireServer(packet, beside)
 end
 
 -- Fires things that are not one buffer. Returns how many packets that was.
