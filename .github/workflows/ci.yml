@@ -8,16 +8,48 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run of the one before. Runs on main finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
-  rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  # A pull request's run checks the tree its merge would give. When main then gets exactly
+  # that tree, by a fast-forward, the run on main has nothing new to check. The `passed`
+  # job records each tree that passed, and this one looks it up.
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      run: ${{ steps.verified.outputs.run }}
+      tree: ${{ steps.verified.outputs.tree }}
+    steps:
+      - id: verified
+        run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses" \
+              --jq '[.[] | select(.context == "ci/tree" and .state == "success")][0].description // ""')
+            if [ "$verified" = "$tree" ]; then
+              echo "This tree passed as a pull request: $tree"
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # The same on every system, so one of them does it.
+  lint:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -25,10 +57,32 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+
+  rust:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+          # The damaged-input cases run in memory and take over a minute here, most of the
+          # job. Windows runs the first 500 of each fixture's 4000, and the others run all.
+          - os: windows-latest
+            mutation-cases: 500
+    runs-on: ${{ matrix.os }}
+    env:
+      FRIT_MUTATION_CASES: ${{ matrix.mutation-cases }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked
 
   # The oldest toolchain the crate says it builds with.
   minimum-rust:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -36,14 +90,44 @@ jobs:
       - run: cargo build --locked
 
   luau:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: CompeyDev/setup-rokit@v0.1.2
-      # The first two build output that is not committed, and the linters should see it
+      # The first three build output that is not committed, and the linters should see it
       # too.
       - run: sh tests/typecheck.sh
       - run: sh tests/headless.sh
       - run: cargo test --test shapes
       - run: stylua --check runtime tests/fixtures tests/studio tests/headless bench/src target/tmp/shapes
       - run: selene runtime tests/fixtures tests/studio tests/headless bench/src target/tmp/shapes
+
+  # The one check to require. It fails unless every job above passed or the gate found the
+  # tree already verified.
+  passed:
+    needs: [gate, lint, rust, minimum-rust, luau]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Check the jobs
+        run: |
+          echo '${{ toJSON(needs) }}' | jq -e '
+            .gate.result == "success" and
+            ([.lint, .rust, ."minimum-rust", .luau] | map(.result) | unique) as $results |
+            if .gate.outputs.run == "true" then $results == ["success"] else $results == ["skipped"] end'
+      # A pull request from a fork has a token that cannot write, and its run on main is
+      # then a full one.
+      - name: Record the tree
+        if: >-
+          needs.gate.outputs.run == 'true' &&
+          (github.event_name == 'push' ||
+            github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
+            -f state=success -f context=ci/tree -f description="${{ needs.gate.outputs.tree }}"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}

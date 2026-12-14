@@ -8,6 +8,21 @@ projects (`fixture.rs`), the specification's identity example
 (`mutation.rs`) and two hundred schemas of generated shapes (`shapes.rs`).
 None of them run Luau.
 
+`mutation.rs` damages each of two fixtures 4,000 times from fixed seeds, in
+memory, which is most of the time `cargo test` takes. `FRIT_MUTATION_CASES`
+runs the first so many seeds instead. CI sets it to 500 on Windows, where the
+cases take longest, and runs all of them on Linux and macOS.
+
+## CI
+
+`.github/workflows/ci.yml` runs the tests on Linux, macOS and Windows,
+`rustfmt` and Clippy once, a build with the oldest supported toolchain, and
+the Luau checks below. A newer push to a pull request cancels the run of the
+one before. When a pull request's run passes, it records the tree it checked
+as a status on the commit. A push to `main` that brings exactly that tree, a
+fast-forward of an up-to-date pull request, finds the record and skips the
+checks. Any other push to `main` runs them all.
+
 ## Fixtures
 
 Each directory under `fixtures/` is a Frit project.

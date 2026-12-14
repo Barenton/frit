@@ -230,16 +230,39 @@ fn build_damaged(files: &[(&str, &str)], seed: u64) -> bool {
     true
 }
 
+/// How many seeds each fixture is damaged with. `FRIT_MUTATION_CASES` lowers it, which CI
+/// does where the cases take longest. They are the first of the same seeds, so a failure
+/// there names a case that fails everywhere, and the whole set still runs elsewhere.
+fn cases() -> u64 {
+    const ALL: u64 = 4000;
+    match std::env::var("FRIT_MUTATION_CASES") {
+        Ok(count) if !count.is_empty() => {
+            let count: u64 = count
+                .parse()
+                .expect("FRIT_MUTATION_CASES is a whole number");
+            assert!(
+                (100..=ALL).contains(&count),
+                "FRIT_MUTATION_CASES is from 100 to {ALL}"
+            );
+            count
+        }
+        _ => ALL,
+    }
+}
+
 fn every_case_is_answered(files: &[(&str, &str)], first_seed: u64) {
-    const CASES: u64 = 4000;
-    let accepted = (first_seed..first_seed + CASES)
+    let cases = cases();
+    let accepted = (first_seed..first_seed + cases)
         .filter(|&seed| build_damaged(files, seed))
-        .count();
+        .count() as u64;
     // Both outcomes have to be common, or the damage is testing only one of them.
-    assert!(accepted > 200, "{accepted} of {CASES} builds were accepted");
     assert!(
-        accepted < 3000,
-        "{accepted} of {CASES} builds were accepted"
+        accepted * 20 > cases,
+        "{accepted} of {cases} builds were accepted"
+    );
+    assert!(
+        accepted * 4 < cases * 3,
+        "{accepted} of {cases} builds were accepted"
     );
 }
 
