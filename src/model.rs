@@ -168,8 +168,20 @@ pub enum Type {
         length: ArrayLength,
     },
     Optional(Box<Type>),
-    /// A struct, enum or union. Aliases never appear: they are replaced by their targets.
+    /// A struct, enum, union, map or set. Aliases never appear: they are replaced by their targets.
     Named(TypeId),
+}
+
+impl Type {
+    /// The declared types this names, under any arrays and optionals.
+    pub fn named_types(&self) -> Vec<TypeId> {
+        match self {
+            Type::Array { element, .. } => element.named_types(),
+            Type::Optional(inner) => inner.named_types(),
+            Type::Named(id) => vec![*id],
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -190,6 +202,29 @@ pub enum TypeKind {
     Struct(Vec<Field>),
     Enum(Vec<String>),
     Union(Vec<Variant>),
+    /// A table keyed by the first field of `entry`. With a second field it is a map of
+    /// that type. Without one it is a set, whose values are all `true`.
+    Map {
+        entry: Vec<Field>,
+        min: u32,
+        max: u32,
+    },
+}
+
+impl TypeKind {
+    /// Every field the type holds, in whichever variant.
+    pub fn fields(&self) -> Vec<&Field> {
+        match self {
+            TypeKind::Struct(fields) | TypeKind::Map { entry: fields, .. } => {
+                fields.iter().collect()
+            }
+            TypeKind::Enum(_) => Vec::new(),
+            TypeKind::Union(variants) => variants
+                .iter()
+                .flat_map(|variant| &variant.fields)
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

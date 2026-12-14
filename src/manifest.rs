@@ -65,6 +65,28 @@ pub fn render(contract: &Contract) -> String {
                         }))
                         .collect::<Vec<Value>>(),
                 }),
+                TypeKind::Map { entry, min, max } => {
+                    let key = type_text(schema, &entry[0].ty);
+                    match entry.get(1) {
+                        Some(value) => json!({
+                            "name": name,
+                            "kind": "map",
+                            "source": source(def.origin),
+                            "key": key,
+                            "value": type_text(schema, &value.ty),
+                            "min": min,
+                            "max": max,
+                        }),
+                        None => json!({
+                            "name": name,
+                            "kind": "set",
+                            "source": source(def.origin),
+                            "element": key,
+                            "min": min,
+                            "max": max,
+                        }),
+                    }
+                }
             }
         })
         .collect();

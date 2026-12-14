@@ -52,6 +52,7 @@ pub fn module(schema: &Schema, layout: &Layout, namespace: &str) -> Option<Strin
             TypeKind::Struct(fields) => writer.structure(fields),
             TypeKind::Enum(variants) => writer.enumeration(variants),
             TypeKind::Union(variants) => writer.union(variants),
+            TypeKind::Map { entry, min, max } => writer.map(entry, *min, *max),
         }
     }
 
@@ -95,16 +96,8 @@ fn definition_order(schema: &Schema, namespace: &str) -> Vec<TypeId> {
             return;
         }
         let def = schema.type_def(id);
-        let fields: Vec<&Field> = match &def.kind {
-            TypeKind::Struct(fields) => fields.iter().collect(),
-            TypeKind::Enum(_) => Vec::new(),
-            TypeKind::Union(variants) => variants
-                .iter()
-                .flat_map(|variant| &variant.fields)
-                .collect(),
-        };
-        for field in fields {
-            if let Some(used) = named(&field.ty) {
+        for field in def.kind.fields() {
+            for used in field.ty.named_types() {
                 if schema.type_def(used).namespace == namespace {
                     visit(schema, namespace, used, done, order);
                 }
@@ -121,15 +114,6 @@ fn definition_order(schema: &Schema, namespace: &str) -> Vec<TypeId> {
         }
     }
     order
-}
-
-fn named(ty: &Type) -> Option<TypeId> {
-    match ty {
-        Type::Array { element, .. } => named(element),
-        Type::Optional(inner) => named(inner),
-        Type::Named(id) => Some(*id),
-        _ => None,
-    }
 }
 
 struct Writer<'a, 'r> {
@@ -286,6 +270,28 @@ impl<'a> Writer<'a, '_> {
         self.code
             .table(&format!("local value: {annotation} = {{"), &entries, "}");
         self.code.line(&format!("return value, {end}"));
+        self.code.close("end");
+        self.code.blank();
+    }
+
+    fn map(&mut self, entry: &[Field], min: u32, max: u32) {
+        let owner = self.qualified();
+        let (key, item) = (&entry[0].ty, entry.get(1).map(|field| &field.ty));
+        self.open_writer();
+        let mut body = self.body(self.names.clone());
+        body.write_map(key, item, min, max, "value", &owner);
+        let end = body.at();
+        self.code.line(&format!("return {end}"));
+        self.code.close("end");
+        self.code.blank();
+
+        let annotation = self.refs.named(self.id);
+        let ahead = self.layout.of(&Type::Named(self.id)).min_size;
+        self.open_reader();
+        let mut body = self.body(self.names.clone());
+        let value = body.read_map(&annotation, key, item, min, max, ahead, "value");
+        let end = body.at();
+        self.code.line(&format!("return {value}, {end}"));
         self.code.close("end");
         self.code.blank();
     }

@@ -4,6 +4,7 @@
 //! on any type, so that later stages can report those with a specific diagnostic.
 
 use crate::diagnostics::{Code, Diagnostic};
+use crate::model::MAX_NESTING;
 use crate::source::{FileId, Span};
 use crate::syntax::ast::*;
 use crate::syntax::lexer::{unescape, Token, TokenKind};
@@ -11,7 +12,7 @@ use crate::syntax::lexer::{unescape, Token, TokenKind};
 const DECLARATION_KEYWORDS: [&str; 6] = ["struct", "enum", "union", "type", "event", "request"];
 
 /// Words that cannot be used as a name anywhere.
-const RESERVED_WORDS: [&str; 11] = [
+const RESERVED_WORDS: [&str; 9] = [
     "import",
     "namespace",
     "struct",
@@ -20,8 +21,6 @@ const RESERVED_WORDS: [&str; 11] = [
     "type",
     "event",
     "request",
-    "map",
-    "set",
     "Instance",
 ];
 
@@ -36,6 +35,7 @@ pub fn parse(
         text,
         tokens,
         index: 0,
+        type_depth: 0,
         diagnostics,
     };
     parser.file()
@@ -51,6 +51,8 @@ struct Parser<'a> {
     text: &'a str,
     tokens: &'a [Token],
     index: usize,
+    /// How many type arguments the type being parsed is inside.
+    type_depth: u32,
     diagnostics: &'a mut Vec<Diagnostic>,
 }
 
@@ -315,6 +317,23 @@ impl<'a> Parser<'a> {
         let start = namespace.as_ref().map_or(name.span, |name| name.span);
         let mut end = name.span;
 
+        let mut arguments = Vec::new();
+        if let Some(open) = self.eat(TokenKind::LeftAngle) {
+            // Arguments are the one place a type holds a type, so this bounds the recursion.
+            if self.type_depth >= MAX_NESTING {
+                return Err(self.report(
+                    Code::NestingTooDeep,
+                    open.span,
+                    format!("this type nests more than {MAX_NESTING} levels deep"),
+                ));
+            }
+            self.type_depth += 1;
+            let parsed = self.type_arguments();
+            self.type_depth -= 1;
+            arguments = parsed?;
+            end = self.expect(TokenKind::RightAngle)?.span;
+        }
+
         let constraint = match self.eat(TokenKind::LeftParen) {
             Some(open) => {
                 let bound = self.bound(open.span, TokenKind::RightParen)?;
@@ -341,10 +360,19 @@ impl<'a> Parser<'a> {
         Ok(Type {
             namespace,
             name,
+            arguments,
             constraint,
             suffixes,
             span: start.to(end),
         })
+    }
+
+    fn type_arguments(&mut self) -> Parsed<Vec<Type>> {
+        let mut arguments = vec![self.ty()?];
+        while self.eat(TokenKind::Comma).is_some() {
+            arguments.push(self.ty()?);
+        }
+        Ok(arguments)
     }
 
     fn number(&mut self) -> Option<Number> {
@@ -695,6 +723,37 @@ mod tests {
     }
 
     #[test]
+    fn type_arguments() {
+        let (file, diagnostics) =
+            parse_text("namespace A struct S { a: map<u8, set<B.C>(..2)[4]>(1..3)? }");
+        assert_eq!(diagnostics, Vec::new());
+        let Declaration::Struct(declared) = &file.declarations[0] else {
+            panic!("a struct");
+        };
+        let ty = &declared.fields[0].ty;
+        assert_eq!(ty.arguments.len(), 2);
+        assert_eq!(ty.arguments[1].arguments[0].name.text, "C");
+        assert_eq!(ty.arguments[1].suffixes.len(), 1);
+        assert!(ty.constraint.is_some());
+
+        assert_eq!(
+            codes("namespace A struct S { a: map<> }"),
+            [Code::UnexpectedToken]
+        );
+        assert_eq!(
+            codes("namespace A struct S { a: map<u8, }"),
+            [Code::UnexpectedToken]
+        );
+        assert_eq!(
+            codes("namespace A struct S { a: map<u8 }"),
+            [Code::UnexpectedToken]
+        );
+        // Deep enough to overflow the stack if nothing stopped it.
+        let deep = format!("namespace A struct S {{ a: {}u8 }}", "set<".repeat(100_000));
+        assert_eq!(codes(&deep), [Code::NestingTooDeep]);
+    }
+
+    #[test]
     fn structure_errors() {
         assert_eq!(codes("struct S { a: u8 }"), [Code::MissingNamespace]);
         assert_eq!(
@@ -703,7 +762,7 @@ mod tests {
         );
         assert_eq!(codes("namespace A namespace B"), [Code::DuplicateNamespace]);
         assert_eq!(
-            codes("namespace A struct map { a: u8 }"),
+            codes("namespace A struct event { a: u8 }"),
             [Code::ReservedWord]
         );
         assert_eq!(

@@ -66,6 +66,10 @@ local function full(): EdgeTypes.Everything
 		offset = 1,
 		value = 2,
 		limit = 255,
+		counts = { [0] = 1, [1] = 0, [65535] = 4294967295 },
+		tags = { [""] = true, a = true, ["twelve chars"] = true, ["h\u{e9}"] = true },
+		byMode = { Off = inner(), On = inner(), Auto = inner() },
+		tagSets = { { a = true }, { b = true, c = true } },
 	}
 end
 
@@ -99,6 +103,10 @@ local function minimal(): EdgeTypes.Everything
 		offset = 0,
 		value = 0,
 		limit = 0,
+		counts = {},
+		tags = { x = true },
+		byMode = nil,
+		tagSets = {},
 	}
 end
 

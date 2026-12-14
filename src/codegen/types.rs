@@ -24,6 +24,20 @@ pub fn module(schema: &Schema, namespace: &str) -> Option<String> {
         let body = match &def.kind {
             TypeKind::Struct(fields) => printer.table(fields, None, 0),
             TypeKind::Enum(variants) => literals(&def.name, variants),
+            TypeKind::Map { entry, .. } => {
+                let key = printer.ty(&entry[0].ty);
+                let value = match entry.get(1) {
+                    Some(value) => printer.ty(&value.ty),
+                    None => "true".to_owned(),
+                };
+                let one_line = format!(" {{ [{key}]: {value} }}");
+                if "export type  =".len() + def.name.len() + one_line.len() <= LINE_WIDTH {
+                    one_line
+                } else {
+                    // Where StyLua puts a table type that does not fit beside its name.
+                    format!("\n\t{{\n\t\t[{key}]: {value},\n\t}}")
+                }
+            }
             TypeKind::Union(variants) => match variants.as_slice() {
                 [only] => printer.table(&only.fields, Some(&only.name), 0),
                 // Every variant is written out in full, whatever its length. StyLua keeps a

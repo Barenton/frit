@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::Resolver;
 use crate::diagnostics::{Code, Diagnostic};
 use crate::model::{
-    Field, Origin, Schema, Type, TypeDef, TypeId, TypeKind, MAX_NAMESPACES_USED, MAX_NESTING,
+    Origin, Schema, Type, TypeDef, TypeId, TypeKind, MAX_NAMESPACES_USED, MAX_NESTING,
 };
 
 impl<'a> Resolver<'a> {
@@ -14,14 +14,7 @@ impl<'a> Resolver<'a> {
     /// declaration that names one namespace too many is where the report points.
     pub(super) fn check_namespaces_used(&mut self, schema: &Schema) {
         let from_types = schema.types.iter().flat_map(|def| {
-            let fields: Vec<&Field> = match &def.kind {
-                TypeKind::Struct(fields) => fields.iter().collect(),
-                TypeKind::Enum(_) => Vec::new(),
-                TypeKind::Union(variants) => variants
-                    .iter()
-                    .flat_map(|variant| &variant.fields)
-                    .collect(),
-            };
+            let fields = def.kind.fields();
             fields
                 .into_iter()
                 .map(move |field| (&def.namespace, &field.ty, def.origin))
@@ -40,27 +33,26 @@ impl<'a> Resolver<'a> {
         let mut used: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         let mut reported: BTreeSet<&str> = BTreeSet::new();
         for (namespace, ty, origin) in from_types.chain(from_aliases).chain(from_messages) {
-            let Some(target) = named(ty) else {
-                continue;
-            };
-            let other = schema.type_def(target).namespace.as_str();
-            if other == namespace {
-                continue;
-            }
-            let others = used.entry(namespace).or_default();
-            others.insert(other);
-            if others.len() > MAX_NAMESPACES_USED && reported.insert(namespace) {
-                self.push(
-                    Diagnostic::at(
-                        Code::TooManyNamespaces,
-                        origin.file,
-                        origin.span,
-                        format!(
-                            "namespace `{namespace}` names types from more than {MAX_NAMESPACES_USED} other namespaces"
-                        ),
-                    )
-                    .with_help("split the namespace, or gather the types it uses into fewer"),
-                );
+            for target in ty.named_types() {
+                let other = schema.type_def(target).namespace.as_str();
+                if other == namespace {
+                    continue;
+                }
+                let others = used.entry(namespace).or_default();
+                others.insert(other);
+                if others.len() > MAX_NAMESPACES_USED && reported.insert(namespace) {
+                    self.push(
+                        Diagnostic::at(
+                            Code::TooManyNamespaces,
+                            origin.file,
+                            origin.span,
+                            format!(
+                                "namespace `{namespace}` names types from more than {MAX_NAMESPACES_USED} other namespaces"
+                            ),
+                        )
+                        .with_help("split the namespace, or gather the types it uses into fewer"),
+                    );
+                }
             }
         }
     }
@@ -180,14 +172,7 @@ impl<'a> Resolver<'a> {
             }
         };
         for def in &schema.types {
-            let fields: Vec<&Field> = match &def.kind {
-                TypeKind::Struct(fields) => fields.iter().collect(),
-                TypeKind::Enum(_) => Vec::new(),
-                TypeKind::Union(variants) => variants
-                    .iter()
-                    .flat_map(|variant| &variant.fields)
-                    .collect(),
-            };
+            let fields = def.kind.fields();
             for field in fields {
                 record(&def.namespace, &field.ty, field.origin);
             }
@@ -227,16 +212,6 @@ impl<'a> Resolver<'a> {
 /// How a type or declaration nests: the levels it adds itself, the deepest run of arrays and
 /// optionals that ends in a built-in type, and the named types it reaches with the number of
 /// arrays and optionals on the way.
-/// The declared type a type names, under any arrays and optionals.
-fn named(ty: &Type) -> Option<TypeId> {
-    match ty {
-        Type::Named(id) => Some(*id),
-        Type::Array { element, .. } => named(element),
-        Type::Optional(inner) => named(inner),
-        _ => None,
-    }
-}
-
 #[derive(Default)]
 struct Shape {
     own: u32,
@@ -277,6 +252,12 @@ fn shape_of_def(def: &TypeDef) -> Shape {
         TypeKind::Union(variants) => {
             shape.own = 1;
             for field in variants.iter().flat_map(|variant| &variant.fields) {
+                shape.add(&field.ty, 0);
+            }
+        }
+        TypeKind::Map { entry, .. } => {
+            shape.own = 1;
+            for field in entry {
                 shape.add(&field.ty, 0);
             }
         }

@@ -24,6 +24,7 @@ local Edge = {
 	Sparse = {},
 	SparseBack = {},
 	Stamped = {},
+	Tallied = {},
 }
 
 function Edge.Big.Fire(payload: buffer): (boolean, transport2.SendError?)
@@ -130,7 +131,7 @@ function Edge.Send.Fire(everything: EdgeTypes.Everything): (boolean, transport2.
 	end
 	wire2.ClearCost()
 	local frameEnd2 = messages2.EncodeSend(SCRATCH2, 4, everything)
-	return transport2.Commit(25, frameEnd2, 40 + wire2.Cost())
+	return transport2.Commit(25, frameEnd2, 45 + wire2.Cost())
 end
 
 function Edge.Sparse.Fire(
@@ -162,6 +163,19 @@ function Edge.Stamped.Fire(paint: BrickColor, moment: DateTime): (boolean, trans
 	return transport2.Commit(48, frameEnd2, 2)
 end
 
+function Edge.Tallied.Fire(
+	scores: EdgeTypes.Scores,
+	seen: EdgeTypes.Seen?
+): (boolean, transport2.SendError?)
+	local reason2: transport2.SendError? = transport2.StateError()
+	if reason2 then
+		return false, reason2
+	end
+	wire2.ClearCost()
+	local frameEnd2 = messages2.EncodeTallied(SCRATCH2, 4, scores, seen)
+	return transport2.Commit(49, frameEnd2, 2 + wire2.Cost())
+end
+
 table.freeze(Edge.Big)
 table.freeze(Edge.BigBack)
 table.freeze(Edge.Counted)
@@ -175,5 +189,6 @@ table.freeze(Edge.Send)
 table.freeze(Edge.Sparse)
 table.freeze(Edge.SparseBack)
 table.freeze(Edge.Stamped)
+table.freeze(Edge.Tallied)
 
 return table.freeze(Edge)

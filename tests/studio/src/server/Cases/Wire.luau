@@ -66,6 +66,15 @@ local BAD_FIELDS: { Mutation } = {
 	{ "paint", 21, "Edge.Everything.paint" },
 	{ "moment", 0, "Edge.Everything.moment" },
 	{ "moment", os.time(), "Edge.Everything.moment" },
+	{ "counts", { [65536] = 1 }, "Edge.Counts key" },
+	{ "counts", { [1] = -1 }, "Edge.Counts[]" },
+	{ "counts", table.create(9, 0), "a map of at most 8 entries" },
+	{ "tags", {}, "a set of 1 to 4 elements" },
+	{ "tags", { a = 1 }, "Edge.Tags[]" },
+	{ "tags", { [5] = true }, "Edge.Tags key" },
+	{ "byMode", { Sideways = Samples.Minimal().inner }, "Edge.Mode" },
+	{ "byMode", "Off", "Edge.ByMode" },
+	{ "tagSets", { {} }, "a set of 1 to 4 elements" },
 	{ "mode", "Maybe", "Edge.Mode" },
 	{ "mode", 1, "Edge.Mode" },
 	{ "inner", 5, "Edge.Inner" },
@@ -358,7 +367,62 @@ local function stamps()
 	end
 end
 
+local function collections()
+	local decode = EdgeMessages.DecodeTallied :: any
+	local encode = EdgeMessages.EncodeTallied :: any
+	local function encoded(scores: any, seen: any): string
+		return bytes(encode(SCRATCH, FRAME_HEADER, scores, seen))
+	end
+	-- One entry each, since the order of more is Luau's to choose. The count of a map
+	-- that can hold more than 255 entries is two bytes.
+	Check.Equal(encoded({ ab = -2 }, nil), "01 00 02 61 62 fe ff 00", "a map of one entry")
+	Check.Equal(encoded({}, nil), "00 00 00", "an empty map")
+
+	local scores = {}
+	for index = 1, 300 do
+		scores[`k{index}`] = index - 150
+	end
+	local seen = { [0] = true, [3] = true, [9] = true }
+	local frameEnd = encode(SCRATCH, FRAME_HEADER, scores, seen)
+	local finish, gotScores, gotSeen = decode(SCRATCH, FRAME_HEADER, frameEnd)
+	Check.Equal(finish, frameEnd, "where the payload ends")
+	Check.Same(gotScores, scores, "a map at its bound")
+	Check.Same(gotSeen, seen, "a set")
+
+	scores.k301 = 0
+	Check.Throws("a map of at most 300 entries", encode, SCRATCH, FRAME_HEADER, scores, nil)
+	Check.Throws("Edge.Scores", encode, SCRATCH, FRAME_HEADER, setmetatable({}, {}), nil)
+	Check.Throws("Edge.Scores key", encode, SCRATCH, FRAME_HEADER, { ninechars = 1 }, nil)
+	Check.Throws("Edge.Scores key", encode, SCRATCH, FRAME_HEADER, { 1, 2 }, nil)
+	Check.Throws("Edge.Scores[]", encode, SCRATCH, FRAME_HEADER, { a = 1.5 }, nil)
+	Check.Throws("a set of 2 to 4 elements", encode, SCRATCH, FRAME_HEADER, {}, { [3] = true })
+	Check.Throws(
+		"a set of 2 to 4 elements",
+		encode,
+		SCRATCH,
+		FRAME_HEADER,
+		{},
+		{ [1] = true, [2] = true, [3] = true, [4] = true, [5] = true }
+	)
+	Check.Throws("Edge.Seen key", encode, SCRATCH, FRAME_HEADER, {}, { [3] = true, [10] = true })
+	Check.Throws("Edge.Seen[]", encode, SCRATCH, FRAME_HEADER, {}, { [3] = true, [4] = false })
+
+	local function refused(what: string, payload: string)
+		buffer.writestring(SCRATCH, FRAME_HEADER, payload)
+		local ok, problem = pcall(decode, SCRATCH, FRAME_HEADER, FRAME_HEADER + #payload)
+		Check.Equal(ok, false, what)
+		Check.Equal(problem, Wire.Malformed, `{what}, the failure`)
+	end
+	refused("a key written twice", "\2\0\1a\1\0\1a\2\0\0")
+	refused("a count beyond its bound", "\45\1\0")
+	refused("a count beyond the bytes that are left", "\44\1\0")
+	refused("a set below its bound", "\0\0\1\1\3")
+	refused("a set element written twice", "\0\0\1\2\3\3")
+	refused("a set element out of range", "\0\0\1\2\3\10")
+end
+
 return function()
+	Harness.Case("maps and sets are bounded, checked and free of repeated keys", collections)
 	Harness.Case("a BrickColor and a DateTime are written whole and checked when read", stamps)
 	Harness.Case("the codecs write the bytes the wire format describes", vectors)
 	Harness.Case("every type survives encoding and decoding", roundTrips)

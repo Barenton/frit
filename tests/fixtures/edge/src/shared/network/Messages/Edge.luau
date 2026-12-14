@@ -559,4 +559,46 @@ function Messages.DecodeStamped(
 	return offset + 10, paint, moment
 end
 
+function Messages.EncodeTallied(
+	b: buffer,
+	offset: number,
+	scores: EdgeTypes.Scores,
+	seen: EdgeTypes.Seen?
+): number
+	offset = EdgeCodec.WriteScores(b, offset, scores)
+	if seen == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(3)
+		offset = EdgeCodec.WriteSeen(b, offset + 1, seen)
+	end
+	return offset
+end
+
+function Messages.DecodeTallied(
+	b: buffer,
+	offset: number,
+	limit: number
+): (number, EdgeTypes.Scores, EdgeTypes.Seen?)
+	local scores: EdgeTypes.Scores
+	scores, offset = EdgeCodec.ReadScores(b, offset, limit)
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local tag = buffer.readu8(b, offset)
+	offset += 1
+	local seen: EdgeTypes.Seen?
+	if tag == 1 then
+		wire.Charge(3)
+		local present: EdgeTypes.Seen
+		present, offset = EdgeCodec.ReadSeen(b, offset, limit)
+		seen = present
+	elseif tag ~= 0 then
+		wire.Fail()
+	end
+	return offset, scores, seen
+end
+
 return table.freeze(Messages)

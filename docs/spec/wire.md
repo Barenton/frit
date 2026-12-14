@@ -253,6 +253,16 @@ pointing either way, and both decode to the same orientation. Nothing in the
 protocol compares payload bytes, so encoders need not agree on which one they
 produce.
 
+### Maps and sets
+
+A map or set is its count, then that many entries. The count is a `u8` when
+the declared maximum is 255 or less and a `u16` otherwise, as an array's is.
+An entry is the key, followed in a map by the value. A set's values are not on
+the wire.
+
+Entries are in no particular order. A decoder treats a count outside the
+declared bounds and a key it has already read as malformed.
+
 ### Minimum sizes
 
 Every type occupies at least one byte, since structs have at least one field
@@ -278,6 +288,8 @@ rule:
 | Struct | 1, plus the cost of each field |
 | Union | 1, plus the cost of each field of the variant in use |
 | Array | 1, plus the cost of each element |
+| Map | 1, plus the cost of each key and each value |
+| Set | 1, plus the cost of each element |
 
 A message's cost is the sum of its arguments' costs, and a packet's cost is the
 sum of its frames'. The cost counts values, not bytes: a long string costs 1,
@@ -289,7 +301,8 @@ can be split before it exceeds the receiver's per-packet limit. A receiver
 charges cost before it creates the value: the smallest cost of every frame
 in a packet before it decodes the first, and for an array, the count
 multiplied by the smallest cost of the element type before reading the first
-element, and whatever the elements add beyond that as it decodes them.
+element, and whatever the elements add beyond that as it decodes them. A map
+and a set are charged the way an array is, with an entry as the element.
 
 The limits that use this cost are in [runtime behavior](runtime.md#limits).
 

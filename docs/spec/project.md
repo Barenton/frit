@@ -109,7 +109,7 @@ error is a terminal. A successful command prints nothing else.
 
 | File | Contents |
 | --- | --- |
-| `<shared>/Types/<Namespace>.luau` | The Luau types of one namespace's structs, enums, unions and aliases. Written only for a namespace that declares one. |
+| `<shared>/Types/<Namespace>.luau` | The Luau types of one namespace's structs, enums, unions, maps, sets and aliases. Written only for a namespace that declares one. |
 | `<shared>/Codecs/<Namespace>.luau` | A reader and a writer for each of those types except aliases. Written only for a namespace that declares one. |
 | `<shared>/Messages/<Namespace>.luau` | An encoder and a decoder for each of the namespace's events and requests, and for each request's reply. Written only for a namespace that declares one. |
 | `<shared>/Protocol.luau` | The message table, the wire version, the fingerprint, the scope name, the flush mode and the compiled limits. |
@@ -259,12 +259,14 @@ key order and two-space indentation:
 ```
 
 The example is abridged: `limits` holds all seven limits in effect, `budgets`
-all six budgets, `requests` the two settings for requests, `types` every struct, enum and union, and `outputs` every
+all six budgets, `requests` the two settings for requests, `types` every
+struct, enum, union, map and set, and `outputs` every
 generated module. `sources` lists the schema files in byte order.
 
 `types` is in byte order of name. A struct has `fields`, an enum has
 `variants` as a list of names, and a union has `variants` that each have a
-`name` and `fields`. `messages` is in ascending ID order. A message's `name`
+`name` and `fields`. A map has `key`, `value`, `min` and `max`, and a set has
+`element`, `min` and `max`. `messages` is in ascending ID order. A message's `name`
 is also where its event is in the generated modules: `Inventory.Equip` is
 `Network.Inventory.Equip` on both sides. A type is written as the schema
 language writes it, with aliases replaced by their targets, every bound filled

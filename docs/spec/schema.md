@@ -38,8 +38,8 @@ identifier. Numbers have no leading zeros, and an integer that does not fit in
 64 bits is an error.
 
 `import`, `namespace`, `struct`, `enum`, `union`, `type`, `event` and `request`
-are reserved and cannot be used as names. `map`, `set` and `Instance` are
-reserved for future types. The built-in type names, from `bool` to `DateTime`,
+are reserved and cannot be used as names. `Instance` is reserved for a future
+type. The built-in type names, from `bool` to `DateTime`, and `map` and `set`
 cannot be given to a declaration. Property names such as `from` and `data`, and the
 words `client`, `server`, `reliable` and `unreliable`, have their meaning only
 inside a message body and are otherwise ordinary identifiers.
@@ -50,13 +50,16 @@ inside a message body and are otherwise ordinary identifiers.
 file        = { import } [ namespace { declaration } ] ;
 import      = "import" string ;
 namespace   = "namespace" identifier ;
-declaration = struct | enum | union | alias | event | request ;
+declaration = struct | enum | union | alias | collection | event | request ;
 
 struct      = "struct" identifier "{" fields "}" ;
 enum        = "enum" identifier "{" identifier { "," identifier } [ "," ] "}" ;
 union       = "union" identifier "{" variant { "," variant } [ "," ] "}" ;
 variant     = identifier [ "{" fields "}" ] ;
 alias       = "type" identifier "=" type ;
+collection  = "type" identifier "=" ( map | set ) ;
+map         = "map" "<" type "," type ">" "(" constraint ")" ;
+set         = "set" "<" type ">" "(" constraint ")" ;
 fields      = field { "," field } [ "," ] ;
 field       = identifier ":" type ;
 
@@ -340,6 +343,39 @@ A union has between 1 and 256 variants, numbered from 0 in declaration order.
 `type ItemId = u32` gives a type another name. An alias is transparent: it adds
 nothing to the wire and can be used wherever its target can.
 
+### Maps and sets
+
+```text
+type Stock = map<u16, u32>(..64)
+type Unlocked = set<string(24)>(1..32)
+```
+
+A map is a Luau table from keys to values, `{ [number]: number }` here. A set
+is a table whose keys are its elements and whose values are all `true`. The
+bound in parentheses is the number of entries and follows the rules of a
+string's length bound: `(64)` and `(..64)` both mean at most 64. It is
+required.
+
+A map or a set is always declared with a name, and the name is used wherever
+the type is. Writing `map<u16, u32>(..64)` as the type of a field or an
+argument is an error. The name becomes a Luau type in the generated modules,
+as a struct's does, and one reader and one writer serve every use. A `type`
+declaration whose target is a map or a set is therefore a type of its own, and
+a plain alias of it, `type Shelf = Stock`, is still transparent.
+
+A key or an element is a whole number type, a `string` or an enum. These are
+the values Luau compares by what they hold and that have exactly one encoding,
+so two keys are the same key on both sides or on neither. A float, a `bool`, a
+struct and a Roblox type are refused. A map's value is any type but an
+optional, since a table cannot hold `nil`. A value that is another map or set
+names its declaration.
+
+An encoder refuses a table with a metatable, a key or a value that does not
+fit its type, a set value other than `true`, and a table with fewer or more
+entries than the bound allows. Entries are written in the order Luau iterates
+the table, which is not specified, so the same map can encode to different
+bytes. A decoder refuses a key that appears twice.
+
 ### Roblox types
 
 | Type | Luau type | Notes |
@@ -368,8 +404,8 @@ version.
 ### Recursion and nesting
 
 A type cannot contain itself, directly or through other types. Types can nest
-at most 32 levels deep, counting each struct, union, array and optional as one
-level.
+at most 32 levels deep, counting each struct, union, map, set, array and
+optional as one level.
 
 ## Messages
 

@@ -199,8 +199,8 @@ fn def_extent(schema: &Schema, id: usize, computed: &mut Vec<Option<Extent>>) ->
         for field in fields {
             // Each named type a field reaches is computed first, so the closure below only
             // reads finished entries.
-            for named in named_types(&field.ty) {
-                def_extent(schema, named, computed);
+            for named in field.ty.named_types() {
+                def_extent(schema, named.0, computed);
             }
             let known = &*computed;
             total = total.then(type_extent(&field.ty, &|id| {
@@ -228,18 +228,20 @@ fn def_extent(schema: &Schema, id: usize, computed: &mut Vec<Option<Extent>>) ->
             let index = Extent::fixed(1);
             index.then(alternatives.unwrap_or(Extent::EMPTY))
         }
+        TypeKind::Map { entry, min, max } => {
+            let entry = fields_extent(entry, computed);
+            let prefix = prefix_size(*max);
+            let (min, max) = (u64::from(*min), u64::from(*max));
+            Extent {
+                min_size: prefix.saturating_add(min.saturating_mul(entry.min_size)),
+                max_size: prefix.saturating_add(max.saturating_mul(entry.max_size)),
+                min_cost: 1u64.saturating_add(min.saturating_mul(entry.min_cost)),
+                max_cost: 1u64.saturating_add(max.saturating_mul(entry.max_cost)),
+            }
+        }
     };
     computed[id] = Some(extent);
     extent
-}
-
-fn named_types(ty: &Type) -> Vec<usize> {
-    match ty {
-        Type::Array { element, .. } => named_types(element),
-        Type::Optional(inner) => named_types(inner),
-        Type::Named(id) => vec![id.0],
-        _ => Vec::new(),
-    }
 }
 
 fn type_extent(ty: &Type, named: &dyn Fn(usize) -> Extent) -> Extent {

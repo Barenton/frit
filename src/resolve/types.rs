@@ -1,6 +1,7 @@
 //! Type declarations and type expressions: built-in types and their bounds, aliases, and the
 //! rules about optionals and arrays.
 
+use super::collections::declares_collection;
 use super::{AliasState, Resolved, Resolver};
 use crate::diagnostics::{Code, Diagnostic};
 use crate::model::{
@@ -22,6 +23,8 @@ pub(super) enum Builtin {
     CFrame,
     BrickColor,
     DateTime,
+    Map,
+    Set,
 }
 
 pub(super) fn builtin(name: &str) -> Option<Builtin> {
@@ -43,6 +46,8 @@ pub(super) fn builtin(name: &str) -> Option<Builtin> {
         "CFrame" => Builtin::CFrame,
         "BrickColor" => Builtin::BrickColor,
         "DateTime" => Builtin::DateTime,
+        "map" => Builtin::Map,
+        "set" => Builtin::Set,
         _ => return None,
     })
 }
@@ -108,8 +113,16 @@ impl<'a> Resolver<'a> {
                 }
                 TypeKind::Union(variants)
             }
-            ast::Declaration::Alias(_) | ast::Declaration::Message(_) => {
-                unreachable!("only structs, enums and unions get a type ID")
+            // One that was reported is left without an entry. The schema is not used then.
+            ast::Declaration::Alias(declaration) => self
+                .collection(file, namespace, &declaration.target)
+                .unwrap_or(TypeKind::Map {
+                    entry: Vec::new(),
+                    min: 0,
+                    max: 0,
+                }),
+            ast::Declaration::Message(_) => {
+                unreachable!("a message does not get a type ID")
             }
         };
 
@@ -223,7 +236,10 @@ impl<'a> Resolver<'a> {
             let next = self
                 .lookup(declared.namespace, &alias.target)
                 .filter(|_| !is_builtin)
-                .filter(|next| matches!(self.declarations[*next].ast, ast::Declaration::Alias(_)));
+                .filter(|next| {
+                    let target = self.declarations[*next].ast;
+                    matches!(target, ast::Declaration::Alias(_)) && !declares_collection(target)
+                });
             match next {
                 Some(next) => current = next,
                 None => break,
@@ -308,10 +324,21 @@ impl<'a> Resolver<'a> {
     ) -> Resolved {
         if ty.namespace.is_none() {
             if let Some(kind) = builtin(&ty.name.text) {
+                if matches!(kind, Builtin::Map | Builtin::Set) {
+                    self.unnamed_collection(file, ty);
+                    return None;
+                }
+                if !self.takes_no_arguments(file, ty) {
+                    return None;
+                }
                 return self
                     .builtin_type(file, kind, ty)
                     .map(|resolved| (resolved, 0));
             }
+        }
+
+        if !self.takes_no_arguments(file, ty) {
+            return None;
         }
 
         let target_namespace = ty
@@ -376,10 +403,12 @@ impl<'a> Resolver<'a> {
         }
 
         match declaration {
-            ast::Declaration::Alias(_) => match self.aliases.get(&index) {
-                Some(AliasState::Done(resolved)) => resolved.clone(),
-                _ => self.alias_type(index),
-            },
+            ast::Declaration::Alias(_) if !declares_collection(declaration) => {
+                match self.aliases.get(&index) {
+                    Some(AliasState::Done(resolved)) => resolved.clone(),
+                    _ => self.alias_type(index),
+                }
+            }
             ast::Declaration::Message(message) => {
                 self.error(
                     Code::NotAType,
@@ -435,6 +464,9 @@ impl<'a> Resolver<'a> {
                     Builtin::DateTime => Type::DateTime,
                     _ => Type::CFrame,
                 })
+            }
+            Builtin::Map | Builtin::Set => {
+                unreachable!("a map or set is refused before its bound is read")
             }
             Builtin::Int(kind) => {
                 let (min, max) = match constraint {

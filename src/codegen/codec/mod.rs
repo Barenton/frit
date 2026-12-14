@@ -6,6 +6,7 @@
 //! bytes they have passed without yet adding them to `offset`, so that a run of fixed-size
 //! fields costs one addition.
 
+mod map;
 mod read;
 mod write;
 

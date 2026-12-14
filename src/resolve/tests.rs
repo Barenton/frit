@@ -690,3 +690,125 @@ fn message_rules() {
     assert_eq!(codes(&arguments(16)), []);
     assert_eq!(codes(&arguments(17)), [Code::TooManyArguments]);
 }
+
+#[test]
+fn maps_and_sets_resolve() {
+    let schema = schema_of(&with_event(
+        "enum Mode { Off, On }\ntype Key = Mode\ntype Names = map<u16, string(8)>(..32)\ntype Modes = set<Key>(1..2)\ntype Rows = map<string(4), u8[2]>(3)\ntype Same = Rows\nstruct S { a: Names, b: Modes, c: Same[2]?, map: u8, set: u8 }",
+    ));
+    let kind = |name: &str| {
+        let def = schema.types.iter().find(|def| def.name == name);
+        def.expect("a declared type").kind.clone()
+    };
+    let TypeKind::Map { entry, min, max } = kind("Names") else {
+        panic!("a map");
+    };
+    assert_eq!((min, max), (0, 32));
+    assert_eq!(entry[0].name, "key");
+    assert_eq!(entry[1].ty, Type::String { min: 0, max: 8 });
+    let TypeKind::Map { entry, min, max } = kind("Modes") else {
+        panic!("a set");
+    };
+    assert_eq!((min, max, entry.len()), (1, 2, 1));
+    assert!(matches!(entry[0].ty, Type::Named(_)));
+    assert!(matches!(kind("Rows"), TypeKind::Map { min: 0, max: 3, .. }));
+
+    // A plain alias of a map is the map, and the words are free as field names.
+    let Type::Optional(inner) = field_type(&schema, "S", "c") else {
+        panic!("an optional");
+    };
+    let Type::Array { element, .. } = *inner else {
+        panic!("an array");
+    };
+    let Type::Named(id) = *element else {
+        panic!("a declared type");
+    };
+    assert_eq!(schema.type_def(id).name, "Rows");
+}
+
+#[test]
+fn map_and_set_rules() {
+    let declared = |target: &str| {
+        codes(&with_event(&format!(
+            "struct T {{ x: u8 }}\ntype M = {target}\nstruct S {{ a: M }}"
+        )))
+    };
+    assert_eq!(declared("map<u8>(..4)"), [Code::InvalidTypeArguments]);
+    assert_eq!(declared("set<u8, u8>(..4)"), [Code::InvalidTypeArguments]);
+    assert_eq!(declared("map(..4)"), [Code::InvalidTypeArguments]);
+    assert_eq!(declared("u8<u8>"), [Code::InvalidTypeArguments]);
+    assert_eq!(declared("T<u8>"), [Code::InvalidTypeArguments]);
+    assert_eq!(declared("map<u8, u8>"), [Code::InvalidLength]);
+    assert_eq!(declared("set<u8>(0)"), [Code::InvalidLength]);
+    assert_eq!(declared("set<u8>(4..2)"), [Code::InvalidLength]);
+    for key in ["f32", "bool", "T", "u8[2]", "u8?", "Vector3", "bytes(4)"] {
+        assert_eq!(
+            declared(&format!("set<{key}>(..4)")),
+            [Code::InvalidKey],
+            "{key}"
+        );
+        assert_eq!(
+            declared(&format!("map<{key}, u8>(..4)")),
+            [Code::InvalidKey],
+            "{key}"
+        );
+    }
+    assert_eq!(declared("map<u8, u8?>(..4)"), [Code::InvalidOptional]);
+    assert_eq!(declared("map<u8, T>(..4)"), []);
+
+    // One has to be declared: it cannot be written where a type is used.
+    for used in [
+        "map<u8, u8>(..4)",
+        "set<u8>(..4)",
+        "set<u8>(..4)?",
+        "set<u8>(..4)[2]",
+    ] {
+        assert_eq!(
+            codes(&with_event(&format!("struct S {{ a: {used} }}"))),
+            [Code::UnnamedCollection],
+            "{used}"
+        );
+    }
+    assert_eq!(declared("set<u8>(..4)?"), [Code::UnnamedCollection]);
+    assert_eq!(
+        declared("map<u8, set<u8>(..2)>(..4)"),
+        [Code::UnnamedCollection]
+    );
+    assert_eq!(
+        declared("set<set<u8>(..2)>(..4)"),
+        [Code::UnnamedCollection]
+    );
+    assert_eq!(
+        codes(&with_event(
+            "type A = set<u8>(..2)\ntype B = set<A>(..2)\nstruct S { a: B }"
+        )),
+        [Code::InvalidKey]
+    );
+
+    assert_eq!(
+        codes(&with_event("type M = map<u8, S>(..4)\nstruct S { a: M }")),
+        [Code::RecursiveType]
+    );
+    assert_eq!(
+        codes(&with_event("type M = map<u8, M>(..4)\nstruct S { a: M }")),
+        [Code::RecursiveType]
+    );
+    assert_eq!(
+        codes("namespace A\nevent Ping { from: client }\nstruct map { a: u8 }"),
+        [Code::ReservedName]
+    );
+}
+
+#[test]
+fn maps_count_as_a_level_of_nesting() {
+    let nested = |levels: usize| {
+        let mut text = "type M0 = map<u8, u8>(..1)\n".to_owned();
+        for level in 1..levels {
+            text.push_str(&format!("type M{level} = map<u8, M{}>(..1)\n", level - 1));
+        }
+        text.push_str(&format!("struct S {{ a: M{} }}", levels - 1));
+        codes(&with_event(&text))
+    };
+    assert_eq!(nested(31), []);
+    assert_eq!(nested(32), [Code::NestingTooDeep]);
+}

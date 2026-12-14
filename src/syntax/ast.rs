@@ -96,6 +96,8 @@ pub struct Type {
     /// `Combat` in `Combat.Hit`.
     pub namespace: Option<Name>,
     pub name: Name,
+    /// `u16` and `Item` in `map<u16, Item>`.
+    pub arguments: Vec<Type>,
     pub constraint: Option<Bound>,
     pub suffixes: Vec<Suffix>,
     pub span: Span,

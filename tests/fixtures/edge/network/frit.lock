@@ -1,6 +1,6 @@
 # Written by frit. Commit this file.
 version = 1
-next = 49
+next = 50
 
 [messages]
 16 = "AVeryLongNamespaceNameForFormatting.AnEventWithAVeryLongNameIndeed"
@@ -36,5 +36,6 @@ next = 49
 46 = "Calls.Split"
 47 = "Calls.Wait"
 48 = "Edge.Stamped"
+49 = "Edge.Tallied"
 
 [retired]

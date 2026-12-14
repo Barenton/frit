@@ -38,6 +38,7 @@ local decoders: { [number]: Decoder } = {
 	[46] = messages.Calls.DecodeSplit :: Decoder,
 	[47] = messages.Calls.DecodeWait :: Decoder,
 	[48] = messages.Edge.DecodeStamped :: Decoder,
+	[49] = messages.Edge.DecodeTallied :: Decoder,
 }
 
 export type Rate = {
@@ -66,6 +67,7 @@ local rates: { [number]: Rate } = {
 	[46] = { PerSecond = 10000, Burst = 10000 },
 	[47] = { PerSecond = 10000, Burst = 10000 },
 	[48] = { PerSecond = 60, Burst = 60 },
+	[49] = { PerSecond = 60, Burst = 60 },
 }
 
 local budgets = table.freeze({

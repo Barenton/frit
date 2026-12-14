@@ -46,7 +46,6 @@ Decisions that depend on measurement or on work that has not started:
   the budget, and the servers differed from each other by more than the
   tools did. The
   [performance notes](performance.md) list what was tried and what is left.
-- Maps and sets, which need rules for duplicate keys and ordering.
 
 ## Engine behavior
 

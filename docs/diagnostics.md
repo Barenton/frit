@@ -55,11 +55,14 @@ meaning between releases, and a retired code is not reused. The
 | `E0403` | A length or count bound that is not valid. |
 | `E0404` | A type that contains itself. |
 | `E0405` | A type nested more than 32 levels deep. |
-| `E0406` | An optional of an optional, or an optional array element. |
+| `E0406` | An optional of an optional, an optional array element or an optional map value. |
 | `E0407` | A struct, enum, union or variant body with nothing in it. |
 | `E0408` | An enum or union with more than 256 variants. |
 | `E0409` | A struct or variant with more than 128 fields. |
 | `E0410` | A namespace that names types from more than 96 others. |
+| `E0411` | Type arguments on a type that takes none, or the wrong number of them. |
+| `E0412` | A map key or set element that is not a whole number, a string or an enum. |
+| `E0413` | A map or set written where a type is used, instead of declared with `type`. |
 
 ## Messages and size limits
 

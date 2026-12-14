@@ -196,7 +196,14 @@ impl Body<'_, '_> {
 
     /// Reads a length or count prefix and checks it against its bounds and against the
     /// bytes that are left, at `unit` bytes for each. Returns the local that holds it.
-    fn read_length(&mut self, hint: &str, min: u32, max: u32, unit: u64, ahead: u64) -> String {
+    pub(super) fn read_length(
+        &mut self,
+        hint: &str,
+        min: u32,
+        max: u32,
+        unit: u64,
+        ahead: u64,
+    ) -> String {
         let width = prefix_size(max);
         self.ensure(width, ahead);
         let length = self.names.fresh(hint);

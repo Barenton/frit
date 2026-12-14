@@ -17,6 +17,12 @@ struct Inner {
     buffer: bytes(4..16),
 }
 
+type Counts = map<u16, u32>(..8)
+type Tags = set<string(12)>(1..4)
+type ByMode = map<Mode, Inner>(..3)
+type Scores = map<string(8), i16>(..300)
+type Seen = set<u8(..9)>(2..4)
+
 union Shape {
     Circle { radius: f32(0..) },
     Box { size: Vector2, limit: u16 },
@@ -51,6 +57,10 @@ struct Everything {
     offset: u8,
     value: u8,
     limit: u8,
+    counts: Counts,
+    tags: Tags,
+    byMode: ByMode?,
+    tagSets: Tags[0..2],
 }
 
 event Send {
@@ -61,6 +71,11 @@ event Send {
 event Echo {
     from: server,
     data: (everything: Everything),
+}
+
+event Tallied {
+    from: client,
+    data: (scores: Scores, seen: Seen?),
 }
 
 event Stamped {

@@ -6,6 +6,7 @@ mod messages;
 mod names;
 
 pub(crate) use names::LUAU_RESERVED;
+mod collections;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -96,12 +97,13 @@ impl<'a> Resolver<'a> {
 
         let mut type_declarations: Vec<usize> = (0..self.declarations.len())
             .filter(|index| {
+                let declaration = self.declarations[*index].ast;
                 matches!(
-                    self.declarations[*index].ast,
+                    declaration,
                     ast::Declaration::Struct(_)
                         | ast::Declaration::Enum(_)
                         | ast::Declaration::Union(_)
-                )
+                ) || collections::declares_collection(declaration)
             })
             .filter(|index| self.is_canonical(*index))
             .collect();

@@ -62,6 +62,8 @@ const RANGED: [&str; 6] = [
     "f32(0..)",
 ];
 
+const KEYS: [&str; 5] = ["u8", "u16(0..999)", "i32", "string(8)", "string(1..40)"];
+
 const SIZED: [&str; 5] = [
     "string",
     "string(8)",
@@ -122,7 +124,7 @@ const EXPECTED_REFUSALS: [&str; 2] = ["E0309", "E0406"];
 
 /// How many of the schemas build. The seeds are fixed, so a different number means the
 /// compiler now accepts or refuses something it did not.
-const EXPECTED_BUILDS: u64 = 124;
+const EXPECTED_BUILDS: u64 = 133;
 
 struct Random(u64);
 
@@ -212,9 +214,21 @@ impl Writer {
 
     fn declaration(&mut self, declared: &mut Vec<String>, out: &mut String) {
         let name = self.name(3, &[8, 24, 28], true);
-        match self.random.below(23) {
+        match self.random.below(26) {
             20..=22 => {
                 let target = self.value_type(declared);
+                out.push_str(&format!("type {name} = {target}\n\n"));
+            }
+            23..=25 => {
+                let key = self.random.pick(&KEYS);
+                let target = if self.random.chance(60) {
+                    let value = self.value_type(declared);
+                    let value = value.strip_suffix('?').unwrap_or(&value);
+                    let bound = self.random.pick(&["..4", "1..3", "12"]);
+                    format!("map<{key}, {value}>({bound})")
+                } else {
+                    format!("set<{key}>({})", self.random.pick(&["..4", "2..9"]))
+                };
                 out.push_str(&format!("type {name} = {target}\n\n"));
             }
             0..=5 => {

@@ -14,8 +14,7 @@ Frit is in development and has no release yet. The compiler builds from
 source with `cargo build` and has the `init`, `build`, `check`, `verify` and
 `inspect` commands. It generates reliable and unreliable events,
 client-to-server requests, the protocol handshake and the server's limits on
-what a client can send. Typed Instance references, maps and sets are not
-implemented. The
+what a client can send. Typed Instance references are not implemented. The
 [guide](docs/guide.md) walks through a first project, the
 [recipes](docs/recipes.md) answer what a game usually needs next, and
 [versions and compatibility](docs/versioning.md) says what a release may

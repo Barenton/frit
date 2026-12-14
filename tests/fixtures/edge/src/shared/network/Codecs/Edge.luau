@@ -101,6 +101,100 @@ function Codec.ReadInner(b: buffer, offset: number, limit: number): (EdgeTypes.I
 	return value, offset
 end
 
+function Codec.WriteByMode(b: buffer, offset: number, value: EdgeTypes.ByMode): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("Edge.ByMode", "a map of at most 3 entries", value)
+	end
+	local start = offset
+	offset += 1
+	local count = 0
+	for key: EdgeTypes.Mode, item: EdgeTypes.Inner in value do
+		count += 1
+		if count > 3 then
+			wire.Invalid("Edge.ByMode", "a map of at most 3 entries", value)
+		end
+		offset = Codec.WriteMode(b, offset, key)
+		offset = Codec.WriteInner(b, offset, item)
+	end
+	buffer.writeu8(b, start, count)
+	wire.Charge(count * 6)
+	return offset
+end
+
+function Codec.ReadByMode(b: buffer, offset: number, limit: number): (EdgeTypes.ByMode, number)
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local count = buffer.readu8(b, offset)
+	if count > 3 or offset + 1 + count * 12 > limit then
+		wire.Fail()
+	end
+	wire.Charge(count * 6)
+	offset += 1
+	local value2: EdgeTypes.ByMode = {}
+	for _ = 1, count do
+		local key: EdgeTypes.Mode
+		key, offset = Codec.ReadMode(b, offset, limit)
+		if value2[key] ~= nil then
+			wire.Fail()
+		end
+		local item: EdgeTypes.Inner
+		item, offset = Codec.ReadInner(b, offset, limit)
+		value2[key] = item
+	end
+	return value2, offset
+end
+
+function Codec.WriteCounts(b: buffer, offset: number, value: EdgeTypes.Counts): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("Edge.Counts", "a map of at most 8 entries", value)
+	end
+	local start = offset
+	offset += 1
+	local count = 0
+	for key, item in value do
+		count += 1
+		if count > 8 then
+			wire.Invalid("Edge.Counts", "a map of at most 8 entries", value)
+		end
+		if type(key) ~= "number" or key % 1 ~= 0 or key < 0 or key > 65535 then
+			wire.Invalid("Edge.Counts key", "a whole number from 0 to 65535", key)
+		end
+		buffer.writeu16(b, offset, key)
+		if type(item) ~= "number" or item % 1 ~= 0 or item < 0 or item > 4294967295 then
+			wire.Invalid("Edge.Counts[]", "a whole number from 0 to 4294967295", item)
+		end
+		buffer.writeu32(b, offset + 2, item)
+		offset += 6
+	end
+	buffer.writeu8(b, start, count)
+	wire.Charge(count * 2)
+	return offset
+end
+
+function Codec.ReadCounts(b: buffer, offset: number, limit: number): (EdgeTypes.Counts, number)
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local count = buffer.readu8(b, offset)
+	if count > 8 or offset + 1 + count * 6 > limit then
+		wire.Fail()
+	end
+	wire.Charge(count * 2)
+	offset += 1
+	local value2: EdgeTypes.Counts = {}
+	for _ = 1, count do
+		local key = buffer.readu16(b, offset)
+		if value2[key] ~= nil then
+			wire.Fail()
+		end
+		local item = buffer.readu32(b, offset + 2)
+		offset += 6
+		value2[key] = item
+	end
+	return value2, offset
+end
+
 function Codec.WriteShape(b: buffer, offset: number, value: EdgeTypes.Shape): number
 	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
 		wire.Invalid("Edge.Shape", "a table without a metatable", value)
@@ -198,6 +292,70 @@ function Codec.ReadShape(b: buffer, offset: number, limit: number): (EdgeTypes.S
 		}
 		return value, offset
 	end
+end
+
+function Codec.WriteTags(b: buffer, offset: number, value: EdgeTypes.Tags): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("Edge.Tags", "a set of 1 to 4 elements", value)
+	end
+	local start = offset
+	offset += 1
+	local count = 0
+	for key, item in value do
+		count += 1
+		if count > 4 then
+			wire.Invalid("Edge.Tags", "a set of 1 to 4 elements", value)
+		end
+		if type(key) ~= "string" or #key > 12 or utf8.len(key) == nil then
+			wire.Invalid("Edge.Tags key", "UTF-8 text of at most 12 bytes", key)
+		end
+		local length = #key
+		buffer.writeu8(b, offset, length)
+		offset += 1
+		buffer.writestring(b, offset, key)
+		offset += length
+		if item ~= true then
+			wire.Invalid("Edge.Tags[]", "true", item)
+		end
+	end
+	if count < 1 then
+		wire.Invalid("Edge.Tags", "a set of 1 to 4 elements", value)
+	end
+	buffer.writeu8(b, start, count)
+	wire.Charge(count - 1)
+	return offset
+end
+
+function Codec.ReadTags(b: buffer, offset: number, limit: number): (EdgeTypes.Tags, number)
+	if offset + 2 > limit then
+		wire.Fail()
+	end
+	local count = buffer.readu8(b, offset)
+	if count < 1 or count > 4 or offset + 1 + count > limit then
+		wire.Fail()
+	end
+	wire.Charge(count - 1)
+	offset += 1
+	local value2: EdgeTypes.Tags = {}
+	for _ = 1, count do
+		if offset + 1 > limit then
+			wire.Fail()
+		end
+		local length = buffer.readu8(b, offset)
+		if length > 12 or offset + 1 + length > limit then
+			wire.Fail()
+		end
+		local key = buffer.readstring(b, offset + 1, length)
+		if utf8.len(key) == nil then
+			wire.Fail()
+		end
+		offset += 1 + length
+		if value2[key] ~= nil then
+			wire.Fail()
+		end
+		value2[key] = true
+	end
+	return value2, offset
 end
 
 function Codec.WriteEverything(b: buffer, offset: number, value: EdgeTypes.Everything): number
@@ -406,7 +564,30 @@ function Codec.WriteEverything(b: buffer, offset: number, value: EdgeTypes.Every
 		wire.Invalid("Edge.Everything.limit", "a whole number from 0 to 255", limit2)
 	end
 	buffer.writeu8(b, offset + 2, limit2)
-	return offset + 3
+	local counts: EdgeTypes.Counts = value.counts
+	offset = Codec.WriteCounts(b, offset + 3, counts)
+	local tags: EdgeTypes.Tags = value.tags
+	offset = Codec.WriteTags(b, offset, tags)
+	local byMode: EdgeTypes.ByMode? = value.byMode
+	if byMode == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(1)
+		offset = Codec.WriteByMode(b, offset + 1, byMode)
+	end
+	local tagSets: { EdgeTypes.Tags } = value.tagSets
+	local count7 =
+		wire.ArrayLength("Edge.Everything.tagSets", tagSets, 0, 2, "an array of 0 to 2 elements")
+	buffer.writeu8(b, offset, count7)
+	wire.Charge(count7 * 2)
+	offset += 1
+	for index7 = 1, count7 do
+		local item7: EdgeTypes.Tags = tagSets[index7]
+		offset = Codec.WriteTags(b, offset, item7)
+	end
+	return offset
 end
 
 function Codec.ReadEverything(
@@ -414,7 +595,7 @@ function Codec.ReadEverything(
 	offset: number,
 	limit: number
 ): (EdgeTypes.Everything, number)
-	if offset + 118 > limit then
+	if offset + 123 > limit then
 		wire.Fail()
 	end
 	local byte = buffer.readu8(b, offset)
@@ -446,7 +627,7 @@ function Codec.ReadEverything(
 		wire.Fail()
 	end
 	offset += 30 + length
-	if offset + 87 > limit then
+	if offset + 92 > limit then
 		wire.Fail()
 	end
 	local length2 = buffer.readu16(b, offset)
@@ -456,7 +637,7 @@ function Codec.ReadEverything(
 	local blob = buffer.create(length2)
 	buffer.copy(blob, 0, b, offset + 2, length2)
 	offset += 2 + length2
-	if offset + 85 > limit then
+	if offset + 90 > limit then
 		wire.Fail()
 	end
 	local x = buffer.readf32(b, offset)
@@ -494,7 +675,7 @@ function Codec.ReadEverything(
 	inner, offset = Codec.ReadInner(b, offset, limit)
 	local shape: EdgeTypes.Shape
 	shape, offset = Codec.ReadShape(b, offset, limit)
-	if offset + 15 > limit then
+	if offset + 20 > limit then
 		wire.Fail()
 	end
 	local tag = buffer.readu8(b, offset)
@@ -508,7 +689,7 @@ function Codec.ReadEverything(
 	elseif tag ~= 0 then
 		wire.Fail()
 	end
-	if offset + 14 > limit then
+	if offset + 19 > limit then
 		wire.Fail()
 	end
 	local count = buffer.readu16(b, offset)
@@ -523,7 +704,7 @@ function Codec.ReadEverything(
 		offset += 2
 		list[index] = item
 	end
-	if offset + 12 > limit then
+	if offset + 17 > limit then
 		wire.Fail()
 	end
 	local grid = table.create(2) :: { { number } }
@@ -536,7 +717,7 @@ function Codec.ReadEverything(
 		end
 		grid[index2] = item2
 	end
-	if offset + 6 > limit then
+	if offset + 11 > limit then
 		wire.Fail()
 	end
 	local tag2 = buffer.readu8(b, offset)
@@ -573,7 +754,7 @@ function Codec.ReadEverything(
 	elseif tag2 ~= 0 then
 		wire.Fail()
 	end
-	if offset + 5 > limit then
+	if offset + 10 > limit then
 		wire.Fail()
 	end
 	local count3 = buffer.readu8(b, offset)
@@ -588,7 +769,7 @@ function Codec.ReadEverything(
 		item5, offset = Codec.ReadShape(b, offset, limit)
 		shapes[index5] = item5
 	end
-	if offset + 4 > limit then
+	if offset + 9 > limit then
 		wire.Fail()
 	end
 	local tag3 = buffer.readu8(b, offset)
@@ -609,12 +790,45 @@ function Codec.ReadEverything(
 	elseif tag3 ~= 0 then
 		wire.Fail()
 	end
-	if offset + 3 > limit then
+	if offset + 8 > limit then
 		wire.Fail()
 	end
 	local offset2 = buffer.readu8(b, offset)
 	local value2 = buffer.readu8(b, offset + 1)
 	local limit2 = buffer.readu8(b, offset + 2)
+	local counts: EdgeTypes.Counts
+	counts, offset = Codec.ReadCounts(b, offset + 3, limit)
+	local tags: EdgeTypes.Tags
+	tags, offset = Codec.ReadTags(b, offset, limit)
+	if offset + 2 > limit then
+		wire.Fail()
+	end
+	local tag4 = buffer.readu8(b, offset)
+	offset += 1
+	local byMode: EdgeTypes.ByMode?
+	if tag4 == 1 then
+		wire.Charge(1)
+		local present4: EdgeTypes.ByMode
+		present4, offset = Codec.ReadByMode(b, offset, limit)
+		byMode = present4
+	elseif tag4 ~= 0 then
+		wire.Fail()
+	end
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local count4 = buffer.readu8(b, offset)
+	if count4 > 2 or offset + 1 + count4 * 2 > limit then
+		wire.Fail()
+	end
+	wire.Charge(count4 * 2)
+	offset += 1
+	local tagSets = table.create(count4) :: { EdgeTypes.Tags }
+	for index7 = 1, count4 do
+		local item7: EdgeTypes.Tags
+		item7, offset = Codec.ReadTags(b, offset, limit)
+		tagSets[index7] = item7
+	end
 	local value: EdgeTypes.Everything = {
 		flag = flag,
 		small = small,
@@ -643,8 +857,134 @@ function Codec.ReadEverything(
 		offset = offset2,
 		value = value2,
 		limit = limit2,
+		counts = counts,
+		tags = tags,
+		byMode = byMode,
+		tagSets = tagSets,
 	}
-	return value, offset + 3
+	return value, offset
+end
+
+function Codec.WriteScores(b: buffer, offset: number, value: EdgeTypes.Scores): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("Edge.Scores", "a map of at most 300 entries", value)
+	end
+	local start = offset
+	offset += 2
+	local count = 0
+	for key, item in value do
+		count += 1
+		if count > 300 then
+			wire.Invalid("Edge.Scores", "a map of at most 300 entries", value)
+		end
+		if type(key) ~= "string" or #key > 8 or utf8.len(key) == nil then
+			wire.Invalid("Edge.Scores key", "UTF-8 text of at most 8 bytes", key)
+		end
+		local length = #key
+		buffer.writeu8(b, offset, length)
+		offset += 1
+		buffer.writestring(b, offset, key)
+		offset += length
+		if type(item) ~= "number" or item % 1 ~= 0 or item < -32768 or item > 32767 then
+			wire.Invalid("Edge.Scores[]", "a whole number from -32768 to 32767", item)
+		end
+		buffer.writei16(b, offset, item)
+		offset += 2
+	end
+	buffer.writeu16(b, start, count)
+	wire.Charge(count * 2)
+	return offset
+end
+
+function Codec.ReadScores(b: buffer, offset: number, limit: number): (EdgeTypes.Scores, number)
+	if offset + 2 > limit then
+		wire.Fail()
+	end
+	local count = buffer.readu16(b, offset)
+	if count > 300 or offset + 2 + count * 3 > limit then
+		wire.Fail()
+	end
+	wire.Charge(count * 2)
+	offset += 2
+	local value2: EdgeTypes.Scores = {}
+	for _ = 1, count do
+		if offset + 3 > limit then
+			wire.Fail()
+		end
+		local length = buffer.readu8(b, offset)
+		if length > 8 or offset + 1 + length > limit then
+			wire.Fail()
+		end
+		local key = buffer.readstring(b, offset + 1, length)
+		if utf8.len(key) == nil then
+			wire.Fail()
+		end
+		offset += 1 + length
+		if value2[key] ~= nil then
+			wire.Fail()
+		end
+		if offset + 2 > limit then
+			wire.Fail()
+		end
+		local item = buffer.readi16(b, offset)
+		offset += 2
+		value2[key] = item
+	end
+	return value2, offset
+end
+
+function Codec.WriteSeen(b: buffer, offset: number, value: EdgeTypes.Seen): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("Edge.Seen", "a set of 2 to 4 elements", value)
+	end
+	local start = offset
+	offset += 1
+	local count = 0
+	for key, item in value do
+		count += 1
+		if count > 4 then
+			wire.Invalid("Edge.Seen", "a set of 2 to 4 elements", value)
+		end
+		if type(key) ~= "number" or key % 1 ~= 0 or key < 0 or key > 9 then
+			wire.Invalid("Edge.Seen key", "a whole number from 0 to 9", key)
+		end
+		buffer.writeu8(b, offset, key)
+		if item ~= true then
+			wire.Invalid("Edge.Seen[]", "true", item)
+		end
+		offset += 1
+	end
+	if count < 2 then
+		wire.Invalid("Edge.Seen", "a set of 2 to 4 elements", value)
+	end
+	buffer.writeu8(b, start, count)
+	wire.Charge(count - 2)
+	return offset
+end
+
+function Codec.ReadSeen(b: buffer, offset: number, limit: number): (EdgeTypes.Seen, number)
+	if offset + 3 > limit then
+		wire.Fail()
+	end
+	local count = buffer.readu8(b, offset)
+	if count < 2 or count > 4 or offset + 1 + count > limit then
+		wire.Fail()
+	end
+	wire.Charge(count - 2)
+	offset += 1
+	local value2: EdgeTypes.Seen = {}
+	for _ = 1, count do
+		local key = buffer.readu8(b, offset)
+		if key > 9 then
+			wire.Fail()
+		end
+		if value2[key] ~= nil then
+			wire.Fail()
+		end
+		offset += 1
+		value2[key] = true
+	end
+	return value2, offset
 end
 
 return table.freeze(Codec)

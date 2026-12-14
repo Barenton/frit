@@ -165,6 +165,11 @@ impl Writer<'_> {
                 out.push(')');
                 out
             }
+            TypeKind::Map { entry, min, max } => {
+                let kind = if entry.len() == 2 { "map" } else { "set" };
+                let types: Vec<String> = entry.iter().map(|field| self.ty(&field.ty)).collect();
+                format!("{kind}<{}>({min}..{max})", types.join(","))
+            }
         };
 
         let number = match self.by_form.get(&form) {
