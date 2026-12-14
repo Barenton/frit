@@ -1,6 +1,6 @@
 # Versions and compatibility
 
-Frit has no release yet. This is the policy its releases will follow.
+This is the policy Frit's releases follow. The first one is `v0.1.0`.
 
 ## What has a version
 
