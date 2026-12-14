@@ -40,7 +40,8 @@ jobs:
           tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           run=true
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          # Running a workflow again is asking for the checks, so only a first attempt skips.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
             verified=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses" --jq '
               [.[] | select(.context == "ci/tree")][0] |
               select(. != null and .state == "success") |
