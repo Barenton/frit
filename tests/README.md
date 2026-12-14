@@ -22,8 +22,11 @@ one before. A run records the tree it checked and whether it passed as a
 status named `ci/tree` on the commit. A push to `main` that brings exactly
 that tree, a fast-forward of an up-to-date pull request, skips the checks
 when the newest record is a pass less than a week old. Any other push to
-`main` runs them all. `passed` is the job to require: it fails unless every
-job passed or the tree had its record.
+`main` runs them all. A change to nothing but Markdown skips them too, unless
+it touches a page whose examples the tests build: the README, the guide, the
+recipes, the page on moving from Zap or the diagnostic reference. `passed`
+is the job to require: it fails unless every job passed or the gate found
+nothing to check.
 
 ## Fixtures
 

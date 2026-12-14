@@ -26,6 +26,10 @@ jobs:
   # up. Only the newest record counts, it has to be a pass for this exact tree, and it has
   # to be recent, since the tools a run installs move on. Anything else, a lookup that
   # fails included, means a full run.
+  #
+  # A change to nothing but Markdown also skips the checks, unless it touches a page the
+  # tests read: `tests/docs.rs`, `tests/fixture.rs` and `tests/typecheck.sh` build the
+  # examples in five of them. A test that starts reading another page adds it here.
   gate:
     runs-on: ubuntu-latest
     permissions:
@@ -52,7 +56,23 @@ jobs:
               run=false
             fi
           fi
+          if [ "$run" = true ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+            changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '
+              if (.files | length) == 0 or (.files | length) >= 300 then "code" else
+                [.files[] | .filename, (.previous_filename // empty)] |
+                map(select(
+                  (test("\\.md$") | not) or
+                  test("^(README|docs/(guide|recipes|migrating-from-zap|diagnostics))\\.md$"))) |
+                if length == 0 then "docs" else "code" end
+              end' || true)
+            if [ "$changed" = docs ]; then
+              echo "Only pages that no test reads changed"
+              run=false
+            fi
+          fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
   # The same on every system, so one of them does it.
   lint:
