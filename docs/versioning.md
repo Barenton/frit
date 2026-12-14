@@ -1,6 +1,7 @@
 # Versions and compatibility
 
-This is the policy Frit's releases follow. The first one is `v0.1.0`.
+This is the policy Frit's releases follow. The first one is `v0.1.0`, and the
+[changelog](../CHANGELOG.md) says what each one changed.
 
 ## What has a version
 
@@ -69,4 +70,9 @@ upgrade that was not followed by a rebuild shows up in CI.
 A release is a tag on `main`. The release workflow builds the compiler for
 Linux and macOS on x86-64 and ARM and for Windows on x86-64. It attaches the
 archives and a `SHA256SUMS` file to a draft release, which a maintainer
-publishes.
+publishes. A release is named after its tag, `v0.1.0`.
+
+A published release does not change. Its tag stays on its commit, and its
+archives and checksums are not replaced, so a version that a project pins
+always names the same compiler. A mistake in a release is fixed by the next
+version.

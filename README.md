@@ -10,8 +10,8 @@ not make decisions about your game's architecture.
 
 ## Status
 
-Frit is in development. `v0.1.0` is the first release, and what is described
-here that came after it is on `main` until the next one. The compiler has the
+Frit is in development. `v0.1.0` is the first release, and the
+[changelog](CHANGELOG.md) lists what it has. The compiler has the
 `init`, `build`, `check`, `verify` and `inspect` commands. It generates reliable and unreliable events,
 client-to-server requests, the protocol handshake and the server's limits on
 what a client can send. The

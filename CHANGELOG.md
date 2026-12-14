@@ -1,0 +1,30 @@
+# Changelog
+
+What each release changed, newest first.
+[Versions and compatibility](docs/versioning.md) says what a release may
+change.
+
+## v0.1.0
+
+The first release. Schema language version 1, wire format version 2.
+
+- The `init`, `build`, `check`, `verify` and `inspect` commands. `build`
+  takes `--locked`, `--watch`, and `--resolve ours` or `--resolve theirs` for
+  a lockfile that a merge left in conflict.
+- Reliable and unreliable events, with `batch: true` to hold an unreliable
+  event for the flush. `Fire`, `FireAll` and `FireList`, which also takes a
+  set, and `Network.Except`.
+- Client-to-server requests: `CallAsync` on the client, `Handle` on the
+  server, a timeout and a typed result.
+- Structs, enums, tagged unions, optionals, bounded arrays, strings and
+  bytes, declared maps and sets, the Roblox datatypes `Vector2`, `Vector3`,
+  `Color3`, `CFrame`, `BrickColor` and `DateTime`, and Instance references.
+- The handshake, which refuses a client built from another schema, and
+  `WaitUntilReadyAsync` for client code that does not start the network.
+- The server's limits on what a client can send: a rate for each event over
+  any period from a second to an hour, budgets for each player and bounds on
+  decode cost. `Network.Error` names the reasons a send or a call is refused.
+- A lockfile that keeps message IDs, a manifest, and output that is the same
+  for the same input.
+- A test build that runs the generated server and client against each other
+  outside Roblox.
