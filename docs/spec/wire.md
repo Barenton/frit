@@ -314,3 +314,28 @@ part of the format yet and can change before it ships.
 **Instance references.** Instances cannot be written into a buffer. A reliable
 call would pass a second argument, an array of instances, and the payload would
 hold an index into that array. This changes the wire version.
+
+What the engine does with that array was checked in Studio 0.750, with a
+buffer as the first argument on both kinds of remote and in both directions:
+
+- An instance the receiver does not have arrives as `nil` and leaves a hole
+  in the array. The other entries keep their indexes, so an index in the
+  payload still finds the right one, and `#` of the array cannot be trusted.
+- An instance created just before the call can lose the race with its own
+  replication and arrive as `nil`.
+- An `InstanceHandle` always arrives, so an array of them has no holes. Its
+  `Get` returns `nil` where the plain instance would have been `nil`, and
+  starts returning the instance once it replicates. A handle to an instance
+  that exists only on the sending client stays empty on the server.
+- An unreliable call carried 32 handles beside a buffer of 800 bytes.
+
+So a reference always decodes to an optional value: nothing the sender does
+can promise that the receiver has the instance. Plain instances are enough for
+that and work on every engine version. Handles would add a way to wait for an
+instance that has not arrived yet, as a separate type.
+
+**Unreliable events that arrive in order.** The engine delivers unreliable
+calls in any order. An event that only ever wants the newest value, such as a
+position, could carry a sequence number that the receiver compares with the
+last one it took, dropping what is older. That costs two bytes a message and a
+number for each event and player.

@@ -279,6 +279,13 @@ third more server time to send. It keeps baselines for reliable events only.
   the bytes saved survive the engine's compression and the second path is not
   slower, neither of which has been measured, and it would be a new wire
   version.
+- Profiler labels. `debug.profilebegin` around each message's listeners would
+  show a game's handlers by message name in the MicroProfiler. It is a call
+  for every message on the paths that were shortened above, so it would be an
+  option that is off unless a project turns it on, and what it costs when on
+  has not been measured.
+- A way to read the counters the runtime already keeps, which is part of the
+  observability work planned for 1.0.
 - The vector buffer functions, once they are live.
 - More sessions on live servers. Three for each tool were too few: servers
   running the same tool were up to 63% apart. A comparison needs enough sessions for the
