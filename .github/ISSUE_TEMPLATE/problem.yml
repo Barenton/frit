@@ -1,0 +1,63 @@
+name: Problem
+description: A bug, a confusing error message or something the docs leave out
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Cut the problem down to a small schema and a few lines of code with made-up names, and leave out your game's code, place IDs and player data.
+
+        If a client can crash the server or get past its limits, [report it privately](https://github.com/Barenton/frit/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Frit version
+      description: What `frit --version` prints. Check that the problem is still there on the [latest release](https://github.com/Barenton/frit/releases/latest).
+      placeholder: frit 0.2.1
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happens
+      multiple: true
+      options:
+        - The frit command
+        - Type checking or linting the generated modules
+        - A test build outside Roblox
+        - Roblox Studio
+        - A live server
+        - The documentation
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Include the exact error or warning, and how often it happens if not every time.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: schema
+    attributes:
+      label: Schema
+      description: The smallest `.frit` schema that shows it, and `frit.toml` if you changed more than the output paths. Leave it empty if no schema is involved.
+      render: text
+  - type: textarea
+    id: code
+    attributes:
+      label: Code and steps
+      description: The server and client code that uses the schema, and what to do to see the problem.
+      render: lua
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Your operating system, and for a problem in a game, the device the player was on.
+      placeholder: Windows 11
