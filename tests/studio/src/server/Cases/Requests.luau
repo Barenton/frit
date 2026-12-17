@@ -38,6 +38,12 @@ end
 local function values(context: Harness.Context)
 	local caller: Player? = nil
 	local removers: { () -> () } = {
+		Calls.Tuned.Handle(function()
+			return { tone = "High" } :: any
+		end),
+		Calls.Empty.Handle(function()
+			return {}
+		end),
 		Calls.Add.Handle(function(player: Player, a: number, b: number): number
 			caller = player
 			return a + b
@@ -80,6 +86,13 @@ local function values(context: Harness.Context)
 		{ Ok = true, Value = { 1, 2, 3, 4 } },
 		"Many"
 	)
+
+	Check.Same(
+		context.Main("call", "Edge.Calls.Tuned"),
+		{ Ok = true, Value = { tone = "High" } },
+		"Tuned"
+	)
+	Check.Same(context.Main("call", "Edge.Calls.Empty"), { Ok = true, Value = {} }, "Empty")
 
 	-- Calls made together are answered each with its own value.
 	local together = context.Main("callEach", "Edge.Calls.Add", 20)

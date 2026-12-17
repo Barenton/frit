@@ -62,7 +62,7 @@ function Inventory.Equip.On(listener: (player: Player, slot: number) -> ()): () 
 end
 
 function Inventory.GetItems.Handle(handler: GetItemsHandler): () -> ()
-	return transport.Handle(22, handler, messages.EncodeGetItemsReply)
+	return transport.Handle(22, handler, messages.WriteGetItemsReply)
 end
 
 function Inventory.Updated.Fire(

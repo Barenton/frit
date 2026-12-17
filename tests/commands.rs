@@ -944,6 +944,12 @@ fn size_limits() {
     let outcome = run(&project(nested), "check");
     assert!(outcome.err.contains("error[E0504]"));
 
+    // No message carries these, and their sizes do not fit 64 bits.
+    let huge = "u8[65535][65535][65535][65535][65535][65535]";
+    let unused = format!("namespace Game\nstruct S {{ a: {huge}, b: {huge} }}\ntype M = map<u8, S>(1..4)\nevent E {{ from: client }}\n");
+    let outcome = run(&project(&unused), "build");
+    assert_eq!((outcome.code, outcome.err.as_str()), (0, ""));
+
     let cost =
         "namespace Game\nstruct P { a: u8 }\nevent Big { from: client, data: (a: P[0..20000]) }\n";
     let outcome = run(&project(cost), "check");
@@ -1167,4 +1173,36 @@ fn a_missing_configuration_is_reported_in_the_form_asked_for() {
     assert_eq!(err, "");
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(json["diagnostics"][0]["code"], "E0701");
+}
+
+#[test]
+fn a_bound_in_the_manifest_can_be_read_back() {
+    for bound in [
+        "f32(0..)",
+        "f64(..1)",
+        "f32(-0.1..0.5)",
+        "f64(-9007199254740993.0..)",
+    ] {
+        let schema =
+            |ty: &str| format!("namespace Game\nevent E {{ from: client, data: (a: {ty}) }}\n");
+        let written = built(&schema(bound)).text(MANIFEST).unwrap();
+        let start = written.find("\"type\": \"").unwrap() + "\"type\": \"".len();
+        let ty = written[start..].split('"').next().unwrap();
+        let again = built(&schema(ty)).text(MANIFEST).unwrap();
+        assert_eq!(written, again, "{bound} as {ty}");
+    }
+}
+
+#[test]
+fn a_reply_keeps_its_codecs_beside_an_event_of_that_name() {
+    let fs = built("namespace Game\nrequest Find { from: client, returns: u16 }\nevent FindReply { from: server, data: (id: u16) }\n");
+    let messages = fs.text("out/shared/Messages/Game.luau").unwrap();
+    let mut functions: Vec<&str> = messages
+        .lines()
+        .filter_map(|line| line.strip_prefix("function ")?.split('(').next())
+        .collect();
+    assert_eq!(functions.len(), 6);
+    functions.sort_unstable();
+    functions.dedup();
+    assert_eq!(functions.len(), 6);
 }

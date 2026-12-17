@@ -88,6 +88,7 @@ event First { from: client, data: (outer: Outer[1..2]) }
 request Get { from: client, data: (slot: u8), returns: Inner?, timeout: 2s }
 request Pair { from: client, returns: (kind: Kind, count: u8) }
 request Poke { from: client }
+request Prod { from: client, returns: () }
 ";
     let fs = MemoryFileSystem::new().with("main.frit", main);
     assert_eq!(
@@ -102,7 +103,8 @@ message 16 A.First client reliable (outer:#2[1..2])
 message 17 A.Get client reliable (slot:u8) returns #1?
 message 18 A.Pair client reliable () returns (kind:#0,count:u8)
 message 19 A.Poke client reliable () returns ()
-message 20 A.Second server reliable (change:#3,grid:u8[4][4..4])
+message 20 A.Prod client reliable () returns {}
+message 21 A.Second server reliable (change:#3,grid:u8[4][4..4])
 "
     );
 }

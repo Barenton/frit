@@ -93,32 +93,40 @@ impl<'a> Resolver<'a> {
                 );
             }
         }
-        for def in &schema.types {
-            for field in def.kind.fields() {
-                let Some(class) = class_of(&field.ty) else {
-                    continue;
-                };
-                let taken = schema
-                    .types
-                    .iter()
-                    .any(|other| other.namespace == def.namespace && other.name == class);
-                if taken {
-                    self.push(
-                        Diagnostic::at(
-                            Code::ClassNameTaken,
-                            field.origin.file,
-                            field.origin.span,
-                            format!(
-                                "`Instance<{class}>` would mean the type `{class}` declared in namespace `{}`, not the Roblox class",
-                                def.namespace
-                            ),
-                        )
-                        .with_help(format!(
-                            "rename the declaration, or move this one to another namespace. The generated types for `{}` are one module, where `{class}` is the declared type",
-                            def.namespace
-                        )),
-                    );
-                }
+        let fields = schema.types.iter().flat_map(|def| {
+            let fields = def.kind.fields().into_iter();
+            fields.map(move |field| (&def.namespace, &field.ty, field.origin))
+        });
+        let targets = schema
+            .aliases
+            .iter()
+            .map(|alias| (&alias.namespace, &alias.target, alias.origin));
+        for (namespace, ty, origin) in fields.chain(targets) {
+            let Some(class) = class_of(ty) else {
+                continue;
+            };
+            let types = schema.types.iter().map(|def| (&def.namespace, &def.name));
+            let aliases = schema
+                .aliases
+                .iter()
+                .map(|alias| (&alias.namespace, &alias.name));
+            let taken = types
+                .chain(aliases)
+                .any(|(other, name)| other == namespace && name == class);
+            if taken {
+                self.push(
+                    Diagnostic::at(
+                        Code::ClassNameTaken,
+                        origin.file,
+                        origin.span,
+                        format!(
+                            "`Instance<{class}>` would mean the type `{class}` declared in namespace `{namespace}`, not the Roblox class"
+                        ),
+                    )
+                    .with_help(format!(
+                        "rename the declaration, or move this one to another namespace. The generated types for `{namespace}` are one module, where `{class}` is the declared type"
+                    )),
+                );
             }
         }
     }

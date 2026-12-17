@@ -30,6 +30,19 @@ request Find {
     timeout: 2s,
 }
 
+// Named like the reply to `Find`.
+event FindReply {
+    from: server,
+    data: (id: u16),
+}
+
+enum Grade { Common, Rare }
+
+request Grades {
+    from: client,
+    returns: (lowest: Grade?, highest: Grade?),
+}
+
 // A period that a floating-point refill lands just short of.
 event Daily {
     from: client,

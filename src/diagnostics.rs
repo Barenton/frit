@@ -87,13 +87,13 @@ codes! {
     InvalidOptional = "E0406", "An optional of an optional, an optional array element or an optional map value.";
     EmptyDeclaration = "E0407", "A struct, enum, union or variant body with nothing in it.";
     TooManyVariants = "E0408", "An enum or union with more than 256 variants.";
-    TooManyFields = "E0409", "A struct or variant with more than 128 fields.";
+    TooManyFields = "E0409", "A struct, a variant or a tuple in `returns` with more than 128 fields.";
     TooManyNamespaces = "E0410", "A namespace that names types from more than 96 others.";
     InvalidTypeArguments = "E0411", "Type arguments on a type that takes none, or the wrong number of them.";
     InvalidKey = "E0412", "A map key or set element that is not a whole number, a string or an enum.";
     UnnamedCollection = "E0413", "A map or set written where a type is used, instead of declared with `type`.";
     RequiredReference = "E0414", "An Instance reference that is not optional.";
-    ClassNameTaken = "E0415", "An Instance class with the name of a type declared in the same namespace.";
+    ClassNameTaken = "E0415", "An Instance class with the name of a type or an alias declared in the same namespace.";
 
     PropertyNotAllowed = "E0501", "A property that this kind of message does not accept.";
     InvalidRate = "E0502", "A rate outside 1 to 10,000, a period outside 1 second to 1 hour, or a rate on an event the server sends.";

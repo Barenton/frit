@@ -591,7 +591,8 @@ end)
 A request has one handler at a time. `Handle` throws while there is one, and
 returns a function that removes the handler it added. For a request whose
 `returns` is a tuple, the handler returns a table with those fields and the
-caller gets the same table as `Value`. Without `returns` the result of a call
+caller gets the same table as `Value`. It has to be a table without a
+metatable, as a struct has. Without `returns` the result of a call
 that was handled is `{ Ok = true }`.
 
 The request and its reply are reliable messages. Each waits for a

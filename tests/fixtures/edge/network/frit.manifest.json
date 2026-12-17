@@ -2,7 +2,7 @@
   "version": 1,
   "compiler": "0.1.0",
   "wire_version": 2,
-  "fingerprint": "e6632d8feaba1ac6624effb46e185e53",
+  "fingerprint": "52916777c20e8e5dc6047042aecd161e",
   "entry": "network/main.frit",
   "lockfile": "network/frit.lock",
   "sources": [
@@ -12,6 +12,7 @@
     "network/oneway.frit",
     "network/relay.frit",
     "network/requests.frit",
+    "network/shadows.frit",
     "network/signals.frit"
   ],
   "runtime": {
@@ -86,6 +87,15 @@
           "name": "count",
           "type": "u8"
         }
+      ]
+    },
+    {
+      "name": "Calls.Tone",
+      "kind": "enum",
+      "source": "network/requests.frit",
+      "variants": [
+        "Low",
+        "High"
       ]
     },
     {
@@ -312,7 +322,7 @@
           "fields": [
             {
               "name": "radius",
-              "type": "f32(0..340282350000000000000000000000000000000)"
+              "type": "f32(0..340282350000000000000000000000000000000.0)"
             }
           ]
         },
@@ -1498,12 +1508,186 @@
         "max": 21
       },
       "rate": null
+    },
+    {
+      "id": 53,
+      "kind": "request",
+      "name": "Calls.Empty",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": [],
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 5
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 3
+      }
+    },
+    {
+      "id": 54,
+      "kind": "event",
+      "name": "Calls.FindReply",
+      "source": "network/requests.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "id",
+          "type": "u32"
+        }
+      ],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": null
+    },
+    {
+      "id": 55,
+      "kind": "request",
+      "name": "Calls.Tuned",
+      "source": "network/requests.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [],
+      "payload_bytes": {
+        "min": 4,
+        "max": 4
+      },
+      "decode_cost": {
+        "min": 1,
+        "max": 1
+      },
+      "rate": {
+        "count": 10000,
+        "per": "second"
+      },
+      "returns": [
+        {
+          "name": "tone",
+          "type": "Calls.Tone"
+        },
+        {
+          "name": "other",
+          "type": "Calls.Tone?"
+        }
+      ],
+      "timeout_ms": 5000,
+      "reply_bytes": {
+        "min": 5,
+        "max": 8
+      },
+      "reply_decode_cost": {
+        "min": 2,
+        "max": 6
+      }
+    },
+    {
+      "id": 56,
+      "kind": "event",
+      "name": "CallsTypes.Total",
+      "source": "network/shadows.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "sum",
+          "type": "Calls.Sum"
+        }
+      ],
+      "payload_bytes": {
+        "min": 5,
+        "max": 5
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 3
+      },
+      "rate": null
+    },
+    {
+      "id": 57,
+      "kind": "event",
+      "name": "CallsTypes.TotalBack",
+      "source": "network/shadows.frit",
+      "from": "server",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "sum",
+          "type": "Calls.Sum"
+        }
+      ],
+      "payload_bytes": {
+        "min": 5,
+        "max": 5
+      },
+      "decode_cost": {
+        "min": 3,
+        "max": 3
+      },
+      "rate": null
+    },
+    {
+      "id": 58,
+      "kind": "event",
+      "name": "CallsTypes.Unused",
+      "source": "network/shadows.frit",
+      "from": "client",
+      "delivery": "reliable",
+      "batch": false,
+      "arguments": [
+        {
+          "name": "_b",
+          "type": "u8"
+        },
+        {
+          "name": "_limit",
+          "type": "u8"
+        }
+      ],
+      "payload_bytes": {
+        "min": 2,
+        "max": 2
+      },
+      "decode_cost": {
+        "min": 2,
+        "max": 2
+      },
+      "rate": null
     }
   ],
   "outputs": [
     "src/client/network/AVeryLongNamespaceNameForFormatting.luau",
     "src/client/network/Batched.luau",
     "src/client/network/Calls.luau",
+    "src/client/network/CallsTypes.luau",
     "src/client/network/Edge.luau",
     "src/client/network/Link.luau",
     "src/client/network/OneWay.luau",
@@ -1515,6 +1699,7 @@
     "src/server/network/AVeryLongNamespaceNameForFormatting.luau",
     "src/server/network/Batched.luau",
     "src/server/network/Calls.luau",
+    "src/server/network/CallsTypes.luau",
     "src/server/network/Edge.luau",
     "src/server/network/Link.luau",
     "src/server/network/OneWay.luau",
@@ -1530,6 +1715,7 @@
     "src/shared/network/Messages/AVeryLongNamespaceNameForFormatting.luau",
     "src/shared/network/Messages/Batched.luau",
     "src/shared/network/Messages/Calls.luau",
+    "src/shared/network/Messages/CallsTypes.luau",
     "src/shared/network/Messages/Edge.luau",
     "src/shared/network/Messages/OneWay.luau",
     "src/shared/network/Messages/Relay.luau",

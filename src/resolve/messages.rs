@@ -102,6 +102,7 @@ impl<'a> Resolver<'a> {
                     }
                 }
                 PropertyValue::Returns(ast::Returns::Tuple(fields)) => {
+                    self.check_field_count(file, name, fields.len(), "the tuple returned by");
                     let resolved = self.fields(file, namespace, fields);
                     complete &= resolved.len() == fields.len();
                     returns = Returns::Record(resolved);

@@ -234,9 +234,18 @@ pub fn type_text(schema: &Schema, ty: &Type) -> String {
                 return kind.name().to_owned();
             }
             // The shortest decimal that reads back as the same value, at the type's precision.
-            let end = |value: f64| match kind {
-                FloatKind::F32 => (value as f32).to_string(),
-                FloatKind::F64 => value.to_string(),
+            let end = |value: f64| {
+                let text = match kind {
+                    FloatKind::F32 => (value as f32).to_string(),
+                    FloatKind::F64 => value.to_string(),
+                };
+                // The language reads a number without a point as an integer, which has to
+                // fit 64 bits.
+                if text.contains('.') || text.parse::<i64>().is_ok() {
+                    text
+                } else {
+                    format!("{text}.0")
+                }
             };
             format!("{}({}..{})", kind.name(), end(*min), end(*max))
         }

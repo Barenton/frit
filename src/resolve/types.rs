@@ -163,7 +163,13 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn check_field_count(&mut self, file: usize, name: &ast::Name, count: usize, what: &str) {
+    pub(super) fn check_field_count(
+        &mut self,
+        file: usize,
+        name: &ast::Name,
+        count: usize,
+        what: &str,
+    ) {
         if count > MAX_FIELDS {
             self.push(
                 Diagnostic::at(

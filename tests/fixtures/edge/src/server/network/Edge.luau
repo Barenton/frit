@@ -143,7 +143,7 @@ function Edge.Echo.FireList(
 end
 
 function Edge.Holder.Handle(handler: HolderHandler): () -> ()
-	return transport2.Handle(50, handler, messages2.EncodeHolderReply)
+	return transport2.Handle(50, handler, messages2.WriteHolderReply)
 end
 
 function Edge.Names.On(listener: (

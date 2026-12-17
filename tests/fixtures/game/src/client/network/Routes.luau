@@ -15,7 +15,7 @@ local decoders: { [number]: Decoder } = {
 	[18] = messages.Combat.DecodeMoved :: Decoder,
 	[19] = messages.Inventory.DecodeDropped :: Decoder,
 	[21] = messages.Inventory.DecodeUpdated :: Decoder,
-	[22] = messages.Inventory.DecodeGetItemsReply :: Decoder,
+	[22] = messages.Inventory.ReadGetItemsReply :: Decoder,
 }
 
 return table.freeze({

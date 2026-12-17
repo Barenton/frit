@@ -96,3 +96,9 @@ impl Default for Names {
 pub fn string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
+
+/// A size or a decode cost as a literal. A type that no message can carry may describe more
+/// than a double counts exactly, and such a number only has to be too large.
+pub fn count(number: u64) -> String {
+    number.min(1 << f64::MANTISSA_DIGITS).to_string()
+}

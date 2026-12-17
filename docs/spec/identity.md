@@ -230,8 +230,8 @@ Type expressions are written without spaces:
 A message line is `message`, the ID, the fully qualified name, the sender, the
 delivery mode and the argument tuple, separated by single spaces. A request's
 line goes on with `returns` and what the request returns: a type, a tuple
-written as the arguments are, or `()` for nothing. Its timeout is not in the
-line.
+written as the arguments are, `{}` for a tuple with no fields, or `()` for
+nothing. Its timeout is not in the line.
 
 Two schemas with the same description always have the same fingerprint, on any
 platform and compiler build, because the description contains no paths, no

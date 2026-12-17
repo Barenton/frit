@@ -9,6 +9,7 @@ local messages = {
 	),
 	Batched = require(shared.Messages.Batched),
 	Calls = require(shared.Messages.Calls),
+	CallsTypes = require(shared.Messages.CallsTypes),
 	Edge = require(shared.Messages.Edge),
 	OneWay = require(shared.Messages.OneWay),
 	Relay = require(shared.Messages.Relay),
@@ -41,6 +42,10 @@ local decoders: { [number]: Decoder } = {
 	[49] = messages.Edge.DecodeTallied :: Decoder,
 	[50] = messages.Edge.DecodeHolder :: Decoder,
 	[51] = messages.Edge.DecodePointed :: Decoder,
+	[53] = messages.Calls.DecodeEmpty :: Decoder,
+	[55] = messages.Calls.DecodeTuned :: Decoder,
+	[56] = messages.CallsTypes.DecodeTotal :: Decoder,
+	[58] = messages.CallsTypes.DecodeUnused :: Decoder,
 }
 
 export type Rate = {
@@ -72,6 +77,10 @@ local rates: { [number]: Rate } = {
 	[49] = { PerSecond = 60, Burst = 60 },
 	[50] = { PerSecond = 60, Burst = 60 },
 	[51] = { PerSecond = 60, Burst = 60 },
+	[53] = { PerSecond = 10000, Burst = 10000 },
+	[55] = { PerSecond = 10000, Burst = 10000 },
+	[56] = { PerSecond = 60, Burst = 60 },
+	[58] = { PerSecond = 60, Burst = 60 },
 }
 
 local budgets = table.freeze({

@@ -306,6 +306,18 @@ impl Message {
         }
     }
 
+    /// The types a request's reply is made of, each with the name of its field in a tuple.
+    pub fn returned(&self) -> Vec<(Option<&Field>, &Type)> {
+        match self.request.as_ref().map(|request| &request.returns) {
+            Some(Returns::Value(ty)) => vec![(None, ty)],
+            Some(Returns::Record(fields)) => fields
+                .iter()
+                .map(|field| (Some(field), &field.ty))
+                .collect(),
+            Some(Returns::Nothing) | None => Vec::new(),
+        }
+    }
+
     pub fn kind(&self) -> &'static str {
         match self.request {
             Some(_) => "request",

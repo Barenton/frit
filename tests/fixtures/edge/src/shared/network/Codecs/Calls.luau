@@ -36,4 +36,36 @@ function Codec.ReadSum(b: buffer, offset: number, limit: number): (CallsTypes.Su
 	return value, offset + 5
 end
 
+do
+	local NAMES: { CallsTypes.Tone } = {
+		"Low",
+		"High",
+	}
+
+	local INDEXES: { [string]: number } = {
+		Low = 0,
+		High = 1,
+	}
+
+	function Codec.WriteTone(b: buffer, offset: number, value: CallsTypes.Tone): number
+		local index = INDEXES[value]
+		if index == nil then
+			wire.Invalid("Calls.Tone", "one of its variant names", value)
+		end
+		buffer.writeu8(b, offset, index)
+		return offset + 1
+	end
+
+	function Codec.ReadTone(b: buffer, offset: number, limit: number): (CallsTypes.Tone, number)
+		if offset + 1 > limit then
+			wire.Fail()
+		end
+		local name: CallsTypes.Tone = NAMES[buffer.readu8(b, offset) + 1]
+		if name == nil then
+			wire.Fail()
+		end
+		return name, offset + 1
+	end
+end
+
 return table.freeze(Codec)

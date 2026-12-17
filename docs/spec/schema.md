@@ -510,7 +510,8 @@ they do for an event, and `batch` is not accepted.
 
 `returns` is a type or a tuple. With a type, the handler returns one value of
 it. With a tuple, it returns a table with a field for each name, as a struct
-would be. Without `returns` the handler returns nothing, and the caller
+would be, and the tuple can have as many fields as a struct. `returns: ()` is
+an empty table. Without `returns` the handler returns nothing, and the caller
 learns only that it ran.
 
 `timeout` is how long the caller waits for a reply and defaults to the

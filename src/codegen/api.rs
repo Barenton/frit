@@ -5,11 +5,12 @@ use std::collections::BTreeSet;
 
 use super::codec::Refs;
 use super::luau::{Code, Names, LINE_WIDTH, TAB_WIDTH};
+use super::messages::{reply_decoder, reply_encoder};
 use super::parts::{self, Slice};
 use super::{requires, HEADER};
 use crate::config::Budgets;
 use crate::layout::{Extent, Layout, Limits};
-use crate::model::{Message, Schema, Side};
+use crate::model::{Message, Returns, Schema, Side};
 
 const BUFFER: &str = "buffer";
 
@@ -17,14 +18,14 @@ const BUFFER: &str = "buffer";
 const PAYLOAD_START: &str = "4";
 const FRAME_HEADER: u64 = 4;
 
-/// Whether a message's sending functions encode it in the batch it leaves in. It has to be
-/// batched, and its largest frame has to fit a packet, so that a batch two packets long
-/// always has room behind what it holds.
 /// Whether the protocol marks the message as carrying references.
 fn carries_references(schema: &Schema, message: &Message) -> bool {
     schema.sends_references(message) || schema.replies_with_references(message)
 }
 
+/// Whether a message's sending functions encode it in the batch it leaves in. It has to be
+/// batched, and its largest frame has to fit a packet, so that a batch two packets long
+/// always has room behind what it holds.
 fn encodes_in_place(message: &Message, extent: Extent, limits: &Limits) -> bool {
     message.batch && extent.max_size + FRAME_HEADER <= limits.unreliable_packet
 }
@@ -90,13 +91,21 @@ pub fn namespace_module(
     };
 
     let mut refs = Refs::new(schema, None);
+    refs.name_types_locals(&mut module_names);
     let mut code = Code::new();
     let mut types = Code::new();
     let mut uses = Uses::default();
     for (id, message, extent) in &messages {
         if let Some(request) = &message.request {
-            refs.record_alias(&mut types, "export type", &message.name, &request.returns);
-            let value = refs.returns_text(&message.name, &request.returns);
+            request_types(
+                &mut types,
+                &mut refs,
+                &module_names,
+                &locals.transport,
+                message,
+                &request.returns,
+                side,
+            );
             let mut writer = Event {
                 code: &mut code,
                 refs: &mut refs,
@@ -112,20 +121,10 @@ pub fn namespace_module(
             };
             match side {
                 Side::Client => {
-                    let result = value.as_deref().map(|value| {
-                        let result = format!("{}Result", message.name);
-                        types.generic_type(
-                            &format!("export type {result}"),
-                            &format!("{}.Result", locals.transport),
-                            value,
-                        );
-                        types.blank();
-                        result
-                    });
                     let timeout_ms = request.timeout_ms.unwrap_or(request_timeout_ms);
-                    writer.call(result.as_deref(), timeout_ms);
+                    writer.call(request.returns != Returns::Nothing, timeout_ms);
                 }
-                Side::Server => writer.handle(&mut types, value.as_deref()),
+                Side::Server => writer.handle(),
             }
             continue;
         }
@@ -182,7 +181,7 @@ pub fn namespace_module(
     for import in &refs.type_imports {
         lines.push(format!(
             "local {} = require({}.Types.{import})",
-            Refs::types_local(import),
+            refs.types_name(import),
             locals.shared
         ));
     }
@@ -240,6 +239,57 @@ pub fn namespace_module(
     tail.line(&format!("return table.freeze({})", locals.table));
     out.push_str(&tail.finish());
     out
+}
+
+/// The message's arguments as parameters, and the names in scope beside them.
+fn parameters(refs: &mut Refs, module_names: &Names, message: &Message) -> (Vec<String>, Names) {
+    let mut names = module_names.clone();
+    let parameters = message
+        .data()
+        .iter()
+        .map(|argument| {
+            names.reserve(&argument.name);
+            format!("{}: {}", argument.name, refs.type_text(&argument.ty))
+        })
+        .collect();
+    (parameters, names)
+}
+
+/// Exports the types a game writes a request's code with: the table it returns, if that is
+/// a tuple, and on the client the call's result or on the server the handler.
+fn request_types(
+    types: &mut Code,
+    refs: &mut Refs,
+    module_names: &Names,
+    transport: &str,
+    message: &Message,
+    returns: &Returns,
+    side: Side,
+) {
+    refs.record_alias(types, "export type", &message.name, returns);
+    let value = refs.returns_text(&message.name, returns);
+    match (side, value) {
+        (Side::Client, Some(value)) => {
+            types.generic_type(
+                &format!("export type {}Result", message.name),
+                &format!("{transport}.Result"),
+                &value,
+            );
+            types.blank();
+        }
+        (Side::Client, None) => {}
+        (Side::Server, value) => {
+            let (mut parameters, mut names) = parameters(refs, module_names, message);
+            let player = names.fresh("player");
+            parameters.insert(0, format!("{player}: Player"));
+            types.function_type(
+                &format!("export type {}Handler", message.name),
+                &parameters,
+                value.as_deref().unwrap_or("()"),
+            );
+            types.blank();
+        }
+    }
 }
 
 struct Locals {
@@ -306,17 +356,7 @@ impl Event<'_, '_> {
 
     /// The message's arguments as parameters, and the names in scope beside them.
     fn parameters(&mut self) -> (Vec<String>, Names) {
-        let mut names = self.module_names.clone();
-        let message = self.message;
-        let parameters = message
-            .data()
-            .iter()
-            .map(|argument| {
-                names.reserve(&argument.name);
-                format!("{}: {}", argument.name, self.refs.type_text(&argument.ty))
-            })
-            .collect();
-        (parameters, names)
+        parameters(self.refs, self.module_names, self.message)
     }
 
     fn member(&self, name: &str) -> String {
@@ -326,9 +366,6 @@ impl Event<'_, '_> {
         )
     }
 
-    /// Writes a sending function that encodes the frame behind the frames its batch
-    /// holds. Nothing in the runtime is called for a frame that fits beside them, and a
-    /// value that fails validation leaves the batch as it was.
     /// The buffer library, under its own name wherever it can be, because a call through
     /// another name is not compiled as a built-in.
     fn library(&mut self) -> String {
@@ -345,6 +382,9 @@ impl Event<'_, '_> {
         }
     }
 
+    /// Writes a sending function that encodes the frame behind the frames its batch
+    /// holds. Nothing in the runtime is called for a frame that fits beside them, and a
+    /// value that fails validation leaves the batch as it was.
     fn fire_in_place(&mut self, target: Target) {
         let transport = &self.locals.transport;
         let wire = &self.locals.wire;
@@ -637,13 +677,14 @@ impl Event<'_, '_> {
 
     /// Writes the function a client calls a request with. It yields until the reply, the
     /// timeout or the end of the instance, whichever is first.
-    fn call(&mut self, result: Option<&str>, timeout_ms: u64) {
+    fn call(&mut self, has_value: bool, timeout_ms: u64) {
         self.uses.scratch = true;
         let transport = &self.locals.transport;
         let (parameters, mut names) = self.parameters();
-        let returns = match result {
-            Some(result) => result.to_owned(),
-            None => format!("{transport}.Done"),
+        let returns = if has_value {
+            format!("{}Result", self.message.name)
+        } else {
+            format!("{transport}.Done")
         };
         self.code
             .function(&self.member("CallAsync"), &parameters, &returns);
@@ -694,22 +735,11 @@ impl Event<'_, '_> {
         self.code.blank();
     }
 
-    /// Writes the function a server gives a request its handler with, and the handler's
-    /// type.
-    fn handle(&mut self, types: &mut Code, value: Option<&str>) {
-        let (mut parameters, mut names) = self.parameters();
-        let player = names.fresh("player");
-        parameters.insert(0, format!("{player}: Player"));
-        let alias = format!("{}Handler", self.message.name);
-        types.function_type(
-            &format!("export type {alias}"),
-            &parameters,
-            value.unwrap_or("()"),
-        );
-        types.blank();
+    /// Writes the function a server gives a request its handler with.
+    fn handle(&mut self) {
         self.code.function(
             &self.member("Handle"),
-            &[format!("handler: {alias}")],
+            &[format!("handler: {}Handler", self.message.name)],
             "() -> ()",
         );
         self.code.call(
@@ -718,7 +748,7 @@ impl Event<'_, '_> {
             &[
                 &self.id.to_string(),
                 "handler",
-                &format!("{}.Encode{}Reply", self.locals.messages, self.message.name),
+                &format!("{}.{}", self.locals.messages, reply_encoder(self.message)),
             ],
         );
         self.code.close("end");
@@ -744,8 +774,10 @@ impl Event<'_, '_> {
 }
 
 /// The public module of a namespace that is generated in parts: one line for each event,
-/// which refers to the part that holds it.
-pub fn index_module(schema: &Schema, slices: &[&Slice]) -> String {
+/// which refers to the part that holds it, and the types of its requests. Those are written
+/// out again and not taken from the parts: naming a part's type takes a local for the part,
+/// and a Luau scope holds at most 200.
+pub fn index_module(schema: &Schema, slices: &[&Slice], side: Side, shared: &str) -> String {
     let modules: Vec<String> = slices
         .iter()
         .filter_map(|slice| slice.part)
@@ -765,13 +797,59 @@ pub fn index_module(schema: &Schema, slices: &[&Slice]) -> String {
         })
         .collect();
     events.sort();
-    let events: Vec<String> = events.into_iter().map(|(_, entry)| entry).collect();
 
+    let mut names = Names::new();
+    let mut fresh = |name: &str| names.fresh(name);
+    let (shared_local, transport, parts) = (fresh("shared"), fresh("transport"), fresh("parts"));
+    let mut refs = Refs::new(schema, None);
+    refs.name_types_locals(&mut names);
+    let mut types = Code::new();
+    let mut uses_transport = false;
+    for (index, _) in &events {
+        let message = &schema.messages[*index];
+        if let Some(request) = &message.request {
+            uses_transport |= side == Side::Client && request.returns != Returns::Nothing;
+            request_types(
+                &mut types,
+                &mut refs,
+                &names,
+                &transport,
+                message,
+                &request.returns,
+                side,
+            );
+        }
+    }
+
+    let mut out = format!("{HEADER}\n");
+    if !refs.type_imports.is_empty() {
+        out.push_str(&format!("local {shared_local} = {shared}\n\n"));
+    }
+    let mut lines = Vec::new();
+    if uses_transport {
+        lines.push(format!(
+            "local {transport} = require(script.Parent.Transport)"
+        ));
+    }
+    for import in &refs.type_imports {
+        lines.push(format!(
+            "local {} = require({shared_local}.Types.{import})",
+            refs.types_name(import)
+        ));
+    }
+    if !lines.is_empty() {
+        out.push_str(&requires(lines));
+        out.push('\n');
+    }
+    out.push_str(&types.finish());
+
+    let events: Vec<String> = events.into_iter().map(|(_, entry)| entry).collect();
     let mut code = Code::new();
-    code.table("local parts = {", &modules, "}");
+    code.table(&format!("local {parts} = {{"), &modules, "}");
     code.blank();
     code.table("return table.freeze({", &events, "})");
-    format!("{HEADER}\n{}", code.finish())
+    out.push_str(&code.finish());
+    out
 }
 
 /// The root module of one side: the lifecycle functions and every namespace.
@@ -941,17 +1019,20 @@ fn routes_index(blocks: &[u32], side: Side, budgets: &Budgets) -> String {
         .iter()
         .map(|block| format!("require(script.{})", parts::part_name(*block)))
         .collect();
-    table_or_empty(&mut code, "local parts = ", &requires);
-    code.open("for _, part in parts do");
-    code.open("for id, decoder in part.Decoders do");
-    code.line("decoders[id] = decoder");
-    code.close("end");
-    if side == Side::Server {
-        code.open("for id, rate in part.Rates do");
-        code.line("rates[id] = rate");
+    // A side that receives nothing has no parts, and an empty table gives the loop no type.
+    if !requires.is_empty() {
+        code.table("local parts = {", &requires, "}");
+        code.open("for _, part in parts do");
+        code.open("for id, decoder in part.Decoders do");
+        code.line("decoders[id] = decoder");
+        code.close("end");
+        if side == Side::Server {
+            code.open("for id, rate in part.Rates do");
+            code.line("rates[id] = rate");
+            code.close("end");
+        }
         code.close("end");
     }
-    code.close("end");
     code.blank();
 
     let mut entries = vec!["Decoders = decoders".to_owned()];
@@ -1034,19 +1115,18 @@ fn routes_module(
         .map(|(id, message, slice)| {
             // Without the cast the new type solver checks every entry against the table's
             // type at once, and gives up on a schema of a few hundred messages.
-            let reply = if message.from == side { "Reply" } else { "" };
+            let decoder = if message.from == side {
+                reply_decoder(message)
+            } else {
+                format!("Decode{}", message.name)
+            };
             format!(
-                "[{id}] = messages.{}.Decode{}{reply} :: Decoder",
-                slice.instance_path(),
-                message.name
+                "[{id}] = messages.{}.{decoder} :: Decoder",
+                slice.instance_path()
             )
         })
         .collect();
-    table_or_empty(
-        &mut code,
-        "local decoders: { [number]: Decoder } = ",
-        &decoders,
-    );
+    code.table("local decoders: { [number]: Decoder } = {", &decoders, "}");
     code.blank();
 
     let mut entries = vec!["Decoders = decoders".to_owned()];
@@ -1071,7 +1151,7 @@ fn routes_module(
                 format!("[{id}] = {{ PerSecond = {per_second}, Burst = {burst} }}")
             })
             .collect();
-        table_or_empty(&mut code, "local rates: { [number]: Rate } = ", &rates);
+        code.table("local rates: { [number]: Rate } = {", &rates, "}");
         code.blank();
         entries.push("Rates = rates".to_owned());
         if part.is_none() {
@@ -1095,13 +1175,5 @@ fn require_entry(key: &str, slice: &Slice, tabs: usize) -> String {
         let inner = "\t".repeat(tabs + 1);
         let outer = "\t".repeat(tabs);
         format!("{key} = require(\n{inner}{module}\n{outer})")
-    }
-}
-
-fn table_or_empty(code: &mut Code, before: &str, entries: &[String]) {
-    if entries.is_empty() {
-        code.line(&format!("{before}{{}}"));
-    } else {
-        code.table(&format!("{before}{{"), entries, "}");
     }
 }

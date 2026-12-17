@@ -95,7 +95,9 @@ impl Body<'_, '_> {
     ) -> String {
         let key_extent = self.layout.of(key);
         let item_extent = item.map(|item| self.layout.of(item));
-        let entry_min = key_extent.min_size + item_extent.map_or(0, |extent| extent.min_size);
+        let entry_min = key_extent
+            .min_size
+            .saturating_add(item_extent.map_or(0, |extent| extent.min_size));
         let entry_max = key_extent
             .max_size
             .saturating_add(item_extent.map_or(0, |extent| extent.max_size));
@@ -128,6 +130,7 @@ impl Body<'_, '_> {
     }
 
     fn entry_cost(&self, key: &Type, item: Option<&Type>) -> u64 {
-        self.layout.of(key).min_cost + item.map_or(0, |item| self.layout.of(item).min_cost)
+        let item_cost = item.map_or(0, |item| self.layout.of(item).min_cost);
+        self.layout.of(key).min_cost.saturating_add(item_cost)
     }
 }

@@ -136,7 +136,8 @@ A request uses its message ID in both directions. The client's frame carries
 reliable remote with a frame of the same ID, whose payload is
 `call:u32  status:u8` followed, when the status is 0, by the value: the
 encoding of the `returns` type, or the fields of a `returns` tuple in declared
-order. A request without `returns` has no value. A reply with any other
+order. A request without `returns` has no value, and an empty tuple takes no
+bytes. A reply with any other
 status ends after the status.
 
 | Status | Meaning |

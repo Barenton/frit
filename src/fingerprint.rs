@@ -39,6 +39,8 @@ pub fn describe(schema: &Schema, ids: &[u32], limits: &Limits) -> String {
         if let Some(request) = &message.request {
             let returns = match &request.returns {
                 Returns::Nothing => "()".to_owned(),
+                // An empty table is a value, which costs something to decode.
+                Returns::Record(fields) if fields.is_empty() => "{}".to_owned(),
                 Returns::Value(ty) => writer.ty(ty),
                 Returns::Record(fields) => format!("({})", writer.fields(fields)),
             };

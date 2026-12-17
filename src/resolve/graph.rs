@@ -24,10 +24,11 @@ impl<'a> Resolver<'a> {
             .iter()
             .map(|alias| (&alias.namespace, &alias.target, alias.origin));
         let from_messages = schema.messages.iter().flat_map(|message| {
-            message
-                .arguments
-                .iter()
-                .map(move |argument| (&message.namespace, &argument.ty, message.origin))
+            let arguments = message.arguments.iter().map(|argument| &argument.ty);
+            let returned = message.returned().into_iter().map(|(_, ty)| ty);
+            arguments
+                .chain(returned)
+                .map(move |ty| (&message.namespace, ty, message.origin))
         });
 
         let mut used: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -135,6 +136,15 @@ impl<'a> Resolver<'a> {
                     .arguments
                     .iter()
                     .map(|argument| (&argument.ty, argument.origin, "argument", &argument.name))
+                    .chain(
+                        message
+                            .returned()
+                            .into_iter()
+                            .map(|(field, ty)| match field {
+                                Some(field) => (ty, field.origin, "returned field", &field.name),
+                                None => (ty, message.origin, "the result of", &message.name),
+                            }),
+                    )
             }));
         for (ty, origin, what, name) in uses {
             let mut shape = Shape::default();

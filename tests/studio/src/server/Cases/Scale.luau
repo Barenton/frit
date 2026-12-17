@@ -15,12 +15,14 @@ local Codec = require(shared.Codecs.Scale)
 local Harness = require(script.Parent.Parent.Harness)
 local Network = require(ServerScriptService.ScaleServer.network)
 local Samples = require(Tests.Samples)
+local ScaleModule = require(ServerScriptService.ScaleServer.network.Scale)
 local Wire = require(shared.Runtime.Wire)
 
 local Scale = Network.Scale
 
 local SCRATCH = buffer.create(65539)
-local EVENTS_EACH_WAY = 501
+local EVENTS_SENT = 502
+local EVENTS_RECEIVED = 501
 
 local function codecs()
 	local wideEnd = Codec.WriteWide(SCRATCH, 0, Samples.Wide())
@@ -56,8 +58,8 @@ local function modules()
 			receiving += 1
 		end
 	end
-	Check.Equal(sending, EVENTS_EACH_WAY, "events the server sends")
-	Check.Equal(receiving, EVENTS_EACH_WAY, "events the server receives")
+	Check.Equal(sending, EVENTS_SENT, "events the server sends")
+	Check.Equal(receiving, EVENTS_RECEIVED, "events the server receives")
 	Check.Equal(table.isfrozen(Scale.Down499), true, "an event's table is frozen")
 end
 
@@ -139,6 +141,34 @@ local function transport(context: Harness.Context)
 	Check.Same(context.Main("take", "Held"), { { 1 }, { 2 }, { 3 } }, "Held")
 end
 
+-- A namespace in parts has the types of its requests where one module would have them, and
+-- a reply is kept apart from the event with its name.
+local function requests(context: Harness.Context)
+	local function fetch(_player: Player, id: number): ScaleModule.FetchValue
+		return { pace = "Fast", other = if id == 0 then nil else "Slow" }
+	end
+	local handler: ScaleModule.FetchHandler = fetch
+	local removers: { () -> () } = {
+		Scale.Fetch.Handle(handler),
+		Scale.FetchWide.Handle(Samples.Wide),
+	}
+	Check.Same(
+		context.Main("fetch", 1),
+		{ Ok = true, Value = { pace = "Fast", other = "Slow" } },
+		"Fetch"
+	)
+	Check.Same(context.Main("fetch", 0), { Ok = true, Value = { pace = "Fast" } }, "a nil field")
+	context.Main("checkFetchWide")
+	Check.Equal(Scale.FetchReply.Fire(context.MainPlayer, 77), true, "Fire FetchReply")
+	Harness.WaitFor("the event named like a reply", function()
+		return context.Main("count", "FetchReply") == 1
+	end)
+	Check.Same(context.Main("take", "FetchReply"), { { 77 } }, "FetchReply")
+	for _, remove in removers do
+		remove()
+	end
+end
+
 -- The second client leaves for good, so this runs after every case that needs it.
 local function leaving(context: Harness.Context)
 	local other, otherPlayer = context.Other :: Harness.Client, context.OtherPlayer :: Player
@@ -211,9 +241,12 @@ return table.freeze({
 	end,
 	Cases = function(context: Harness.Context)
 		Harness.Case("a 128-field struct and a 40-field variant round trip", codecs)
-		Harness.Case("a namespace of 1,002 events loads", modules)
+		Harness.Case("a namespace of 1,005 messages loads", modules)
 		Harness.Case("events with IDs past 255 cross both ways", function()
 			transport(context)
+		end)
+		Harness.Case("requests of a namespace in parts", function()
+			requests(context)
 		end)
 		if context.Other then
 			Harness.Case("a player who leaves is forgotten and the others are not", function()

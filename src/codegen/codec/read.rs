@@ -176,7 +176,7 @@ impl Body<'_, '_> {
                 self.code.line(&format!("local {name}: {annotation}"));
                 self.code.open(&format!("if {tag} == 1 then"));
                 let extent = self.layout.of(inner);
-                self.charge(&extent.min_cost.to_string());
+                self.charge(&luau::count(extent.min_cost));
                 self.known = 0;
                 let present = self.read(inner, "present", extent.min_size);
                 self.settle();
@@ -239,7 +239,7 @@ impl Body<'_, '_> {
         }
         let needed = match unit {
             1 => length.clone(),
-            unit => format!("{length} * {unit}"),
+            unit => format!("{length} * {}", luau::count(unit)),
         };
         conditions.push(format!("{} + {needed} > {}", self.at(), self.end()));
         self.fail_if(&conditions);
@@ -294,7 +294,7 @@ impl Body<'_, '_> {
         let extent = self.layout.of(element);
         let count = match length {
             ArrayLength::Fixed(count) => {
-                self.ensure(u64::from(count) * extent.min_size, ahead);
+                self.ensure(u64::from(count).saturating_mul(extent.min_size), ahead);
                 count.to_string()
             }
             ArrayLength::Range(min, max) => {
