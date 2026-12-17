@@ -11,13 +11,13 @@ With [Rokit](https://github.com/rojo-rbx/rokit), add Frit to the project's
 tools, which also pins its version for everyone who works on the game:
 
 ```sh
-rokit add Barenton/frit@0.2.0
+rokit add Barenton/frit@0.2.1
 ```
 
 Without it, download the archive for your system from the repository's
 [releases](https://github.com/Barenton/frit/releases), check it against
 `SHA256SUMS` and put the `frit` binary on your path. Each archive is named
-for its system, such as `frit-0.2.0-windows-x86_64.zip`, and holds the one
+for its system, such as `frit-0.2.1-windows-x86_64.zip`, and holds the one
 binary.
 
 Or build the compiler from source: with a Rust toolchain installed, run this
