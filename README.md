@@ -14,7 +14,7 @@ not make decisions about your game's architecture.
 With [Rokit](https://github.com/rojo-rbx/rokit):
 
 ```sh
-rokit add Barenton/frit@0.1.0
+rokit add Barenton/frit@0.2.0
 ```
 
 Or download the archive for your system from the
@@ -110,8 +110,8 @@ The [performance notes](docs/performance.md) say where the time goes.
 
 ## Status
 
-`v0.1.0` is the first release, and the [changelog](CHANGELOG.md) lists what
-it has. Frit is not at 1.0: the schema language and the wire format can
+`v0.2.0` is the latest release, and the [changelog](CHANGELOG.md) lists what
+each one changed. Frit is not at 1.0: the schema language and the wire format can
 still change between releases, and
 [versions and compatibility](docs/versioning.md) says how. The generated
 modules pass their [tests](tests/README.md) in Roblox Studio.
