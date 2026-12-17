@@ -33,10 +33,19 @@ says what the fingerprint covers and why.
 
 ## Between releases
 
-Before 1.0, any release may change the schema language, the wire format, the
-generated API or the file formats. The release notes say what changed and
-what a project has to do. A newer compiler reads an older lockfile, so message
-IDs survive an upgrade.
+Before 1.0, the number that goes up says what to expect:
+
+- The middle number, as from `v0.1.0` to `v0.2.0`, for a new feature or for
+  anything that can break a project. That includes a fix that refuses a
+  schema, a `frit.toml` or a call that worked before, and one that changes the
+  fingerprint of a schema. The schema language, the wire format, the generated
+  API and the file formats can all change.
+- The last number, as from `v0.2.0` to `v0.2.1`, for fixes alone. Schemas,
+  `frit.toml` and the code that uses the generated modules keep working, and
+  no fingerprint changes. The output may differ, so rebuild after upgrading.
+
+The release notes say what changed and what a project has to do. A newer
+compiler reads an older lockfile, so message IDs survive an upgrade.
 
 From 1.0:
 
