@@ -120,6 +120,64 @@ fn assert_same_files(left: &[(String, Vec<u8>)], right: &[(String, Vec<u8>)]) {
     }
 }
 
+/// On a real disk, because what a rename by letter case does depends on it. The disks of
+/// Windows and macOS find a file whatever the case of its name.
+#[test]
+fn a_namespace_is_renamed_by_letter_case_on_disk() {
+    let directory = std::env::temp_dir().join(format!("frit-{}-rename", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("network")).unwrap();
+    std::fs::copy(
+        fixture("game").join("frit.toml"),
+        directory.join("frit.toml"),
+    )
+    .unwrap();
+    // CI has to have tried both kinds of disk.
+    if std::env::var_os("CI").is_some() {
+        assert_eq!(
+            directory.join("FRIT.TOML").exists(),
+            cfg!(any(windows, target_os = "macos")),
+            "whether the disk ignores letter case"
+        );
+    }
+
+    let one =
+        "struct Item { id: u32 }\nevent Open { from: client, data: (item: Item) }\n".to_owned();
+    // Enough events for the namespace to be a directory of parts.
+    let parts: String = (0..65)
+        .map(|index| format!("event E{index} {{ from: client }}\n"))
+        .collect();
+    for body in [one, parts] {
+        // The names the namespace's modules and directories have, which hold its name alone.
+        let mut counts = Vec::new();
+        for name in ["Ui", "UI", "Ui"] {
+            let schema = format!("namespace {name}\n{body}");
+            std::fs::write(directory.join("network/main.frit"), schema).unwrap();
+            let files = build_in(&directory);
+            assert_same_files(&files, &build_in(&directory));
+            let named: Vec<&str> = files
+                .iter()
+                .flat_map(|(path, _)| path.split('/'))
+                .map(|segment| segment.strip_suffix(".luau").unwrap_or(segment))
+                .filter(|segment| segment.eq_ignore_ascii_case("ui"))
+                .collect();
+            assert!(named.iter().all(|segment| *segment == name), "{named:?}");
+            counts.push(named.len());
+
+            let verified = Command::new(env!("CARGO_BIN_EXE_frit"))
+                .arg("verify")
+                .current_dir(&directory)
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&verified.stderr), "");
+            assert!(verified.status.success());
+        }
+        assert!(counts[0] > 0);
+        assert!(counts.iter().all(|count| *count == counts[0]), "{counts:?}");
+    }
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
 #[test]
 fn separate_processes_in_separate_directories_agree() {
     for name in FIXTURES {
