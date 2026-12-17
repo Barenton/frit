@@ -65,3 +65,10 @@ event Looked {
     from: client,
     data: (at: u16),
 }
+
+event Turned {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    data: (at: u16),
+}

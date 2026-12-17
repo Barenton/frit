@@ -3,6 +3,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Tests = ReplicatedStorage.Tests
@@ -166,6 +167,32 @@ function steps.fireMany(path: string, count: number, ...: any): number
 		end
 	end
 	return accepted
+end
+
+-- Fires the numbers from 1 to `count`, `perSecond` of them, taking the events in turn. With
+-- `destroy`, the last one and the network's end are in the same frame. Returns how many
+-- were accepted and the frames it took.
+function steps.firePaced(
+	paths: { string },
+	count: number,
+	perSecond: number,
+	destroy: string?
+): (number, number)
+	local accepted, frames = 0, 0
+	local startedAt = os.clock()
+	for index = 1, count do
+		while os.clock() < startedAt + index / perSecond do
+			RunService.Heartbeat:Wait()
+			frames += 1
+		end
+		if event(paths[index % #paths + 1]).Fire(index) then
+			accepted += 1
+		end
+	end
+	if destroy then
+		NETWORKS[destroy].Destroy()
+	end
+	return accepted, frames
 end
 
 -- Starts `count` calls of a request without waiting for them. `argumentsOf` gives each

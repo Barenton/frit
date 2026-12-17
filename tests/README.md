@@ -37,7 +37,7 @@ Each directory under `fixtures/` is a Frit project.
 | `game` | An ordinary schema with a few namespaces. Its output is committed. |
 | `edge` | Every type, names that collide with the generator's own, names long enough to need every line-breaking rule, and namespaces whose events all go one way, carry no data or only pass declared types on, and requests of every shape. Its output is committed. |
 | `scale` | A namespace of 1,005 messages, which is generated in parts and has requests among them, enough messages for the protocol index and the routes to be split too, more types than a Luau scope can hold as locals, and a struct at the field limit. Its output is large and is not committed. |
-| `domains` | A thousand events of mixed shapes in twenty namespaces, one to a file, the way a large game divides its schema. Its output is not committed. |
+| `domains` | A thousand events of mixed shapes in twenty namespaces, one to a file, the way a large game divides its schema, with a packet budget below a client's frame rate. Its output is not committed. |
 
 `fixture.rs` fails when committed output is out of date. After a deliberate
 change to the generator, run `frit build` in `fixtures/game` and
@@ -73,8 +73,12 @@ names one.
 `headless/` is a small project with a [test build](../docs/testing.md), and
 `headless/run.luau` runs its server and client against each other: the
 handshake, events both ways, a rate, a request with its timeout, threads
-that are closed or fail while they wait, and the player leaving. It runs under [Lune](https://github.com/lune-org/lune), which
-`rokit.toml` pins:
+that are closed or fail while they wait, and the player leaving.
+`headless/frames.luau` has a client send steadily for a minute at 60, 144 and
+240 frames a second. It checks that every reliable message arrives in order,
+that few are held back, that a full queue stops at its limit, and that nothing
+arrives once either side has gone. Both run under
+[Lune](https://github.com/lune-org/lune), which `rokit.toml` pins:
 
 ```sh
 sh tests/headless.sh

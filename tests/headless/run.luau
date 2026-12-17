@@ -185,42 +185,6 @@ Client.Shop.Moved.Fire(0.5, -2)
 Memory.Settle()
 expect(moves, 1, "unreliable messages")
 
--- A client with a high frame rate stays inside the server's packet budget: each event is
--- under its rate and all of them are under the message budget, but they share few frames.
-do
-	local FRAMES_PER_SECOND = 240
-	local SENDS_PER_SECOND = 50
-	local sent, received = 0, 0
-	local removers: { () -> () } = {}
-	local events = { "Aimed", "Walked", "Looked" }
-	for _, name in events do
-		local last = -1
-		local remove = (Server.Shop :: any)[name].On(function(_who: Player, at: number)
-			received += 1
-			expect(at > last, true, `the order of {name}`)
-			last = at
-		end)
-		table.insert(removers, remove)
-	end
-	local due = { 0, 1 / 180, 2 / 180 }
-	for frame = 1, 20 * FRAMES_PER_SECOND do
-		for index, name in events do
-			if frame / FRAMES_PER_SECOND >= due[index] then
-				due[index] += 1 / SENDS_PER_SECOND
-				sent += 1
-				expect((Client.Shop :: any)[name].Fire(frame), true, `a Fire of {name}`)
-			end
-		end
-		Memory.Step(1 / FRAMES_PER_SECOND)
-	end
-	Memory.Step(1)
-	Memory.Settle()
-	expect(received, sent, "messages the server got at 240 frames a second")
-	for _, remove in removers do
-		remove()
-	end
-end
-
 -- A request, its reply and its timeout.
 local missing = Memory.Spawn(Client.Shop.Find.CallAsync, 7)
 Memory.Settle()

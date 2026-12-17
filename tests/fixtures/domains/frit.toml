@@ -8,3 +8,7 @@ shared_instance = "ReplicatedStorage.DomainsShared.network"
 
 [runtime]
 scope = "FritDomains"
+
+[budgets]
+# Below a client's frame rate, so that it has to hold messages back.
+packets_per_second = 20

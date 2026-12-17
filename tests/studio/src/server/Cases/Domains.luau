@@ -33,6 +33,9 @@ local NAMESPACES = {
 	"Weather",
 }
 local EVENTS_EACH_WAY = 500
+-- Three seconds of sends, with each of four events under its rate of 20.
+local PACED = 180
+local PACED_PER_SECOND = 60
 
 local function modules()
 	local sending, receiving = 0, 0
@@ -105,13 +108,67 @@ local function transport(context: Harness.Context)
 		Check.List("Picked", player, "Done", 3, Vector2.new(1, 2)),
 		Check.List("Poked", player),
 	}, "what the server received, in the order it was sent")
+end
+
+-- The client sends in more frames than the packet budget of this fixture allows packets,
+-- and then goes away while it holds messages back.
+local function pacing(context: Harness.Context)
+	local player = context.MainPlayer
+	local last = 0
+	local function arrive(who: Player, number: number)
+		Check.Equal(who, player, "the sender")
+		if number ~= last + 1 then
+			error(`number {number} arrived after {last}`, 0)
+		end
+		last = number
+	end
+	local problems = #context.Logs
+	local paths: { string } = {}
+	for index = 1, 4 do
+		table.insert(paths, `Domains.Admin.Select{index}`);
+		(Network.Admin :: any)[`Select{index}`].On(arrive)
+	end
+	local packets = 0
+	local remote = (ReplicatedStorage :: any).FritDomains.Reliable :: RemoteEvent
+	local connection = remote.OnServerEvent:Connect(function()
+		packets += 1
+	end)
+
+	local accepted, frames = context.Main("firePaced", paths, PACED, PACED_PER_SECOND)
+	Check.Equal(accepted, PACED, "messages accepted")
+	Harness.WaitFor("every message", function()
+		return last == PACED
+	end)
+	Check.Equal(packets < PACED, true, `that {packets} packets is less than one each`)
+	print(`[FritTest] {PACED} messages in {packets} packets over {frames} client frames`)
+
+	last = 0
+	accepted = context.Main("firePaced", paths, PACED, PACED_PER_SECOND, "Domains")
+	Check.Equal(accepted, PACED, "messages accepted before the client closed")
+	Harness.WaitFor("the server to hear that the client closed", function()
+		return not Network.IsReady(player)
+	end)
+	local arrived = last
+	Check.Equal(arrived < PACED, true, "that the last message was still held")
+	task.wait(1)
+	Check.Equal(last, arrived, "messages after the client closed")
+	Check.Equal(Network.State(), "Ready", "the server's state")
+	connection:Disconnect()
 
 	Network.Destroy()
+	for index = problems + 1, #context.Logs do
+		if string.find(context.Logs[index], "A listener for Admin.Select", 1, true) then
+			error(context.Logs[index], 0)
+		end
+	end
 end
 
 return function(context: Harness.Context)
 	Harness.Case("twenty namespaces of 50 events load", modules)
 	Harness.Case("events of several namespaces cross both ways", function()
 		transport(context)
+	end)
+	Harness.Case("a client over the packet budget holds messages back in order", function()
+		pacing(context)
 	end)
 end
