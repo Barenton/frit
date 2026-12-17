@@ -285,7 +285,12 @@ local function close()
 	Report.Finish()
 	state = "Closed"
 	-- A caller that goes on from here finds the instance closed.
-	for call in table.clone(calls) do
+	local waiting: { number } = {}
+	for call in calls do
+		table.insert(waiting, call)
+	end
+	table.sort(waiting)
+	for _, call in waiting do
 		finishCall(call, failure("Closed"))
 	end
 	finishReadyWaiters("Closed")

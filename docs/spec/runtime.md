@@ -771,7 +771,7 @@ it runs.
 all queues without sending them, removes all listeners and callbacks, and on
 the server destroys the scope folder. On the client it sends Bye first if
 Hello was sent and Bye was not, and every call that is waiting for a reply
-returns `Closed`.
+returns `Closed`, in the order the calls were made.
 
 After any wait inside the runtime, and after any point where game code may
 have run, Frit rechecks that the instance is still open and the session still

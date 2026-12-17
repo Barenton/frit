@@ -13,6 +13,8 @@ change.
 - A namespace can be renamed by letter case alone, such as `Ui` to `UI`, on
   Windows and macOS. `frit build` took its own modules for somebody else's and
   stopped.
+- Calls that are waiting for a reply when the client closes return in the
+  order they were made.
 
 ## v0.2.0
 

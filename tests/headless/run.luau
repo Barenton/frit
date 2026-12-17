@@ -320,7 +320,21 @@ Memory.Step(1.5)
 expect(late.n, 0, "the call before its timeout")
 Memory.Step(1)
 expect(late[1].Error, "Timeout", "the call after two seconds")
-stopHandling()
+
+-- Calls still waiting when the client closes end in the order they were made.
+local ended: { number } = {}
+for index = 1, 40 do
+	-- The others are answered, so the numbers of the ones that wait are far apart.
+	hold = index % 5 == 0
+	Memory.Spawn(function()
+		local result = Client.Shop.Find.CallAsync(index)
+		if not result.Ok then
+			expect(result.Error, "Closed", "a call when the client closes")
+			table.insert(ended, index)
+		end
+	end)
+	Memory.Settle()
+end
 
 -- The player leaves, and the server stops.
 Memory.Leave()
@@ -332,6 +346,8 @@ Server.Destroy()
 Memory.Settle()
 expect(Server.State(), "Closed", "the server's state")
 expect(Client.State(), "Closed", "the client's state once the scope is gone")
+expect(table.concat(ended, " "), "5 10 15 20 25 30 35 40", "the calls that ended, in order")
+stopHandling()
 expect(Memory.Spawn(Client.WaitUntilReadyAsync, 1)[2], "Closed", "a wait once closed")
 
 print("headless: the generated server and client passed")
