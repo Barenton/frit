@@ -5,6 +5,7 @@
 
 local Client = require("./net/client")
 local Memory = require("./net/Memory")
+local Outbox = require("./net/shared/Runtime/Outbox")
 local Server = require("./net/server")
 
 local player = Memory.Player
@@ -13,6 +14,40 @@ local function expect(actual: any, expected: any, what: string)
 	if actual ~= expected then
 		error(`{what}: expected {expected}, got {actual}`, 2)
 	end
+end
+
+-- A queue that never drains keeps the references of what it still holds, and no others.
+-- They are only moved here, so anything can stand for an instance.
+do
+	local limits = { Bytes = 1000, Frames = 2, Cost = 1000 }
+	local frame = buffer.create(4)
+	local queue = Outbox.new()
+	local pushed, taken = 0, 0
+	local function push(count: number)
+		local references = {}
+		for _ = 1, count do
+			pushed += 1
+			table.insert(references, pushed)
+		end
+		Outbox.Push(queue, frame, 4, 1)
+		Outbox.Attach(queue, references :: any)
+	end
+	push(1)
+	for round = 1, 300 do
+		push(round % 3)
+		push((round + 1) % 4)
+		local _, references = Outbox.Take(queue, limits, 1000)
+		for _, reference in (references or {}) :: { any } do
+			taken += 1
+			expect(reference, taken, "the next reference")
+		end
+		local held = 0
+		for _ in queue.References do
+			held += 1
+		end
+		expect(held, pushed - taken, "the references a queue holds")
+	end
+	expect(queue.Messages, 1, "the frames left")
 end
 
 -- Nothing is sent before the network starts.
@@ -33,6 +68,20 @@ expect(impatient[1], false, "a wait that ran out")
 expect(impatient[2], "Timeout", "its reason")
 expect(Client.State(), "Created", "the client's state after a wait")
 
+-- A thread that was closed while it waited does not keep the others waiting.
+local abandoned = coroutine.create(function()
+	Client.WaitUntilReadyAsync(10)
+end)
+coroutine.resume(abandoned)
+coroutine.close(abandoned)
+local closedEarly = coroutine.create(function()
+	Client.WaitUntilReadyAsync(1)
+end)
+coroutine.resume(closedEarly)
+coroutine.close(closedEarly)
+Memory.Step(1)
+local second = Memory.Spawn(Client.WaitUntilReadyAsync, 10)
+
 -- The handshake.
 Server.Start()
 expect(Server.IsReady(player), false, "IsReady before the handshake")
@@ -42,6 +91,7 @@ expect(patient.n, 0, "a wait during startup")
 Memory.Settle()
 expect(started[1], true, "StartAsync")
 expect(patient[1], true, "the wait that was still open")
+expect(second[1], true, "the wait behind a closed one")
 expect(Memory.Spawn(Client.WaitUntilReadyAsync, 1)[1], true, "a wait once ready")
 expect(Client.State(), "Ready", "the client's state")
 expect(Server.IsReady(player), true, "IsReady")
@@ -80,6 +130,35 @@ Memory.Step(1)
 Client.Shop.Buy.Fire(2, 2)
 Memory.Settle()
 expect(#bought, 3, "messages after two seconds")
+
+-- A token is back after exactly its period, and not before.
+local days: { number } = {}
+Server.Shop.Daily.On(function(_who: Player, day: number)
+	table.insert(days, day)
+end)
+Client.Shop.Daily.Fire(0)
+Memory.Settle()
+for day = 1, 5 do
+	Memory.Step(48.99)
+	Client.Shop.Daily.Fire(100)
+	Memory.Settle()
+	Memory.Step(0.01)
+	Client.Shop.Daily.Fire(day)
+	Memory.Settle()
+end
+expect(table.concat(days, " "), "0 1 2 3 4 5", "the days that were let through")
+
+-- A list with a metatable is refused before anything of it runs.
+local probed = 0
+local function probe(): any
+	probed += 1
+	return nil
+end
+for _, list in { { player }, { [player] = true }, {} } :: { any } do
+	setmetatable(list, { __index = probe, __iter = probe, __len = probe })
+	expect(pcall(Server.Shop.Stocked.FireList :: any, list, {}), false, "such a list")
+end
+expect(probed, 0, "calls to its metatable")
 
 -- A map to the client.
 local stocked: { [number]: number }? = nil
@@ -129,6 +208,48 @@ local nothing = Memory.Spawn(Client.Shop.Find.CallAsync, 8)
 Memory.Settle()
 expect(nothing[1].Ok, true, "a call that returns nil")
 expect(nothing[1].Value, nil, "its value")
+
+-- An error after a call returns is the test's, and reaches it from the frame. The calls
+-- beside it finish, and each once.
+local returned = 0
+local function callAndFail()
+	Client.Shop.Find.CallAsync(8)
+	returned += 1
+	error("after the call")
+end
+local failing = Memory.Spawn(callAndFail)
+local beside = Memory.Spawn(Client.Shop.Find.CallAsync, 7)
+local settled, problem = pcall(Memory.Settle :: any)
+expect(settled, false, "Settle with an error in a caller")
+expect(string.find(tostring(problem), "after the call", 1, true) ~= nil, true, "its message")
+expect(failing.n, 0, "what the failed function returned")
+expect(returned, 1, "times its call returned")
+expect(beside[1].Ok, true, "the call beside it")
+Memory.Settle()
+expect(returned, 1, "times its call returned, a frame later")
+
+-- Slots held by closed threads come back by the test's clock.
+local listening: { thread } = {}
+local stopListening = Server.Shop.Buy.On(function()
+	table.insert(listening, coroutine.running())
+	coroutine.yield()
+end)
+local function buy(count: number)
+	for _ = 1, count do
+		Memory.Step(2)
+		Client.Shop.Buy.Fire(1, 1)
+		Memory.Settle()
+	end
+end
+buy(65)
+expect(#listening, 64, "listeners waiting at once")
+for _, thread in listening do
+	coroutine.close(thread)
+end
+buy(1)
+expect(#listening, 65, "listeners started, once the waiting ones were closed")
+coroutine.close(listening[65])
+stopListening()
 
 hold = true
 local late = Memory.Spawn(Client.Shop.Find.CallAsync, 7)

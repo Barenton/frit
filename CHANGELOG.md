@@ -6,7 +6,16 @@ change.
 
 ## Unreleased
 
-Fixes to `v0.1.0`.
+Fixes to `v0.1.0`. The generated modules change for every schema, so run
+`frit build` after upgrading. Message IDs and fingerprints stay as they are.
+
+The runtime:
+
+- A reliable queue that never drains no longer keeps every Instance reference
+  it has sent, and the last one sent goes with its frame.
+- `FireList` refuses a list with a metatable before reading it.
+- A wait for readiness whose thread was closed no longer stops the others.
+- A message sent exactly one period after the last is inside its `rate`.
 
 The compiler:
 
@@ -18,6 +27,12 @@ The compiler:
 - `E0703` for a lockfile or manifest at the path of a directory another path
   needs, which failed halfway through a build.
 - `frit init` writes nothing when the schema has no place to go.
+
+The test build:
+
+- An error thrown after a call or a wait returns is thrown by `Memory.Step` or
+  `Memory.Settle`. It was lost, and the reply was counted as late.
+- Listener slots are reclaimed by the test's clock.
 
 ## v0.1.0
 

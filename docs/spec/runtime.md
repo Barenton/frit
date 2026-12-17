@@ -315,7 +315,8 @@ A multi-recipient send runs in this order:
 
 1. Check the instance state. A failure returns `false, reason, nil`.
 2. For `FireList`, validate the whole list. An array follows the rules for
-   arrays above, and an entry or a key that is not a `Player` throws.
+   arrays above, and an entry or a key that is not a `Player` throws. So does
+   a list with a metatable, before anything in it is read.
 3. Encode and validate the arguments, once. This happens even when there are
    no targets, so invalid arguments always throw.
 4. Check the encoded size.
@@ -470,7 +471,9 @@ decoding.
 Budgets are token buckets. A bucket starts full, refills continuously at its
 rate up to its burst, and is read from a monotonic clock. A charge that is
 refused takes nothing from that bucket, but everything charged before it stays
-charged, including when the packet is rejected later.
+charged, including when the packet is rejected later. A message sent exactly
+when an event's `rate` gives a token back is accepted: the bucket allows for
+the rounding of its own arithmetic, a millionth of a token.
 
 The client applies the same steps to packets from the server, with the
 per-packet limits but without the budgets. The server is trusted, but the

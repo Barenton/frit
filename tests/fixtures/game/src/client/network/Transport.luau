@@ -152,7 +152,7 @@ local outbox = Outbox.new()
 local batch = Batch.new(BATCH_BYTES, false)
 local flushing = false
 local frameBytesLeft = FRAME_BYTES
-local listenerSlots = Dispatch.NewSlots(IN_FLIGHT_LISTENERS)
+local listenerSlots = Dispatch.NewSlots(IN_FLIGHT_LISTENERS, Link.Clock)
 local listeners: { [number]: Dispatch.List } = {}
 local calls: { [number]: Call } = {}
 local callCount = 0
@@ -198,6 +198,13 @@ local function failure(reason: RequestError): Failure
 	return { Ok = false, Error = reason }
 end
 
+-- Resumes a caller that waits for the transport, unless its thread was closed meanwhile.
+local function resumeCaller(thread: thread, ...: any)
+	if coroutine.status(thread) == "suspended" then
+		Link.Resume(thread, ...)
+	end
+end
+
 -- Gives a waiting caller its result. A call is finished once: by its reply, by its timeout
 -- or by the instance closing.
 local function finishCall(call: number, result: Failure | { Ok: true, Value: any })
@@ -208,10 +215,7 @@ local function finishCall(call: number, result: Failure | { Ok: true, Value: any
 	calls[call] = nil
 	callCount -= 1
 	Link.Cancel(pending.Timer)
-	-- The caller's thread may have been cancelled while it waited.
-	if coroutine.status(pending.Thread) == "suspended" then
-		Link.Resume(pending.Thread, result)
-	end
+	resumeCaller(pending.Thread, result)
 end
 
 local function onCallTimeout(call: number)
@@ -237,7 +241,7 @@ local function finishReadyWaiters(reason: ReadyError?)
 	readyWaiters = {}
 	for _, waiter in waiters do
 		Link.Cancel(waiter.Timer)
-		Link.Resume(waiter.Thread, reason == nil, reason)
+		resumeCaller(waiter.Thread, reason == nil, reason)
 	end
 end
 
@@ -245,7 +249,7 @@ local function onReadyTimeout(waiter: ReadyWaiter)
 	local index = table.find(readyWaiters, waiter)
 	if index then
 		table.remove(readyWaiters, index)
-		Link.Resume(waiter.Thread, false, "Timeout")
+		resumeCaller(waiter.Thread, false, "Timeout")
 	end
 end
 
@@ -268,6 +272,7 @@ local function close()
 	end
 	table.clear(listeners)
 	outbox = Outbox.new()
+	Wire.ClearReferences()
 	Link.Close()
 	reliable = nil
 	unreliable = nil
@@ -303,7 +308,7 @@ local function finishStartup(reason: StartError?)
 		finishReadyWaiters(nil)
 	end
 	if current.Waiting then
-		Link.Resume(current.Thread, reason == nil, reason)
+		resumeCaller(current.Thread, reason == nil, reason)
 	else
 		current.Result = reason
 	end
@@ -660,6 +665,8 @@ local function onHeartbeat()
 	if not Protocol.ManualFlush then
 		flush()
 	end
+	-- The last message encoded, or one that failed to encode, may have left its instances.
+	Wire.ClearReferences()
 	Report.Flush(Link.Clock())
 end
 

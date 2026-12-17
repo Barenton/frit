@@ -161,8 +161,8 @@ local frameBytesLeft = FRAME_BYTES_TOTAL
 
 local instanceDecodeTokens = 0
 local instanceRefilledAt = 0
-local listenerSlots = Dispatch.NewSlots(IN_FLIGHT_LISTENERS)
-local callbackSlots = Dispatch.NewSlots(IN_FLIGHT_CALLBACKS)
+local listenerSlots = Dispatch.NewSlots(IN_FLIGHT_LISTENERS, clock)
+local callbackSlots = Dispatch.NewSlots(IN_FLIGHT_CALLBACKS, clock)
 local listeners: { [number]: Dispatch.List } = {}
 local readyCallbacks = Dispatch.Empty
 local refusedCallbacks = Dispatch.Empty
@@ -265,7 +265,7 @@ local function createSession(player: Player)
 		Outbox = nil,
 		Batch = nil,
 		FrameBytes = FRAME_BYTES_PER_RECIPIENT,
-		Slots = Dispatch.NewSlots(IN_FLIGHT_PER_PLAYER),
+		Slots = Dispatch.NewSlots(IN_FLIGHT_PER_PLAYER, clock),
 		RefilledAt = now,
 		PacketTokens = PACKET_BURST,
 		ByteTokens = BYTE_BURST,
@@ -407,9 +407,6 @@ local function decodeProblem(problem: unknown): unknown
 	return debug.traceback(tostring(problem), 2)
 end
 
--- Calls the listeners of the frames that are left, in a thread of the dispatcher's. When a
--- listener yields, `receive` starts another job on the rest, and this one ends when that
--- listener returns.
 -- The call number of a request, which is the first value its decoder returns.
 local function callOf(index: number): number
 	if ARGUMENTS[frameIds[index]] <= 3 then
@@ -441,6 +438,9 @@ local function replyFailure(session: Session, id: number, call: number, status: 
 	totalQueueMessages += 1
 end
 
+-- Calls the listeners of the frames that are left, in a thread of the dispatcher's. When a
+-- listener yields, `receive` starts another job on the rest, and this one ends when that
+-- listener returns.
 local function deliver()
 	local mine = deliveries
 	local session = deliverSession :: Session
@@ -900,6 +900,8 @@ local function onHeartbeat()
 	if not Protocol.ManualFlush then
 		flush()
 	end
+	-- The last message encoded, or one that failed to encode, may have left its instances.
+	Wire.ClearReferences()
 	Report.Flush(clock())
 end
 
@@ -925,6 +927,7 @@ local function close()
 	pendingSession = nil
 	table.clear(pendingTargets)
 	table.clear(pendingSeen)
+	Wire.ClearReferences()
 	for _, list in listeners do
 		for _, entry in list do
 			entry.Connected = false
@@ -1098,8 +1101,6 @@ local function attachReferences(session: Session)
 	Outbox.Attach(session.Outbox :: Outbox.Outbox, Wire.References)
 end
 
--- The first half of a send to one player. The generated `Fire` encodes between this and
--- `Commit`, so a call on an instance that is not ready never reaches validation.
 -- Gives a request its handler. The handler runs as the request's one listener, and what it
 -- returns is encoded and queued for the player as the reply.
 local function handle(
@@ -1166,6 +1167,8 @@ local function handle(
 	end
 end
 
+-- The first half of a send to one player. The generated `Fire` encodes between this and
+-- `Commit`, so a call on an instance that is not ready never reaches validation.
 local function begin(player: Player): SendError?
 	local reason: SendError? = stateError()
 	if reason then
@@ -1313,6 +1316,10 @@ local function beginList(players: Recipients): SendError?
 	table.clear(pendingTargets)
 	table.clear(pendingSeen)
 	local list: any = players
+	-- Checked first, because a metatable's functions would run while the list is read.
+	if type(list) == "table" and getmetatable(list) ~= nil then
+		Wire.Invalid("FireList", "an array or a set without a metatable", list)
+	end
 	if type(list) == "table" and list[1] == nil and next(list) ~= nil then
 		-- A set: its keys are the players, whatever their values.
 		for player: Player in list do

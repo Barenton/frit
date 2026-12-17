@@ -14,6 +14,7 @@ local Harness = require(script.Parent.Parent.Harness)
 local Network = require(ServerScriptService.EdgeServer.network)
 local Protocol = require(ReplicatedStorage["Edge Shared"].network.Protocol)
 local Samples = require(Tests.Samples)
+local Wire = require(ReplicatedStorage["Edge Shared"].network.Runtime.Wire)
 
 local Edge = Network.Edge
 
@@ -394,6 +395,15 @@ local function rollback(context: Harness.Context)
 		9
 	)
 	Check.Throws("FireList", Edge.CountedBack.FireList :: any, nil, 9)
+	local probed = false
+	local guarded = setmetatable({ [player] = true }, {
+		__iter = function()
+			probed = true
+			return next, {}
+		end,
+	})
+	Check.Throws("FireList", Edge.CountedBack.FireList :: any, guarded, 9)
+	Check.Equal(probed, false, "whether a list's metatable ran")
 	Edge.CountedBack.Fire(player, 2)
 	Network.Flush()
 	Harness.WaitFor("the two good messages", function()
@@ -677,6 +687,12 @@ local function referencesToClient(context: Harness.Context, seen: Part, folder: 
 		return context.Main("count", "PointedBack") == POINTED_RUN
 	end)
 	Check.Same(context.Main("pointed"), expected, "instances stay with their frames")
+	-- The encoder's list goes with the frame, after a message that was refused too.
+	pcall(Edge.PointedBack.Fire :: any, player, seen, "text", {})
+	Check.Equal(#Wire.References, 1, "instances a refused message leaves")
+	RunService.Heartbeat:Wait()
+	RunService.Heartbeat:Wait()
+	Check.Equal(#Wire.References, 0, "instances kept after the frame")
 	hidden:Destroy()
 end
 

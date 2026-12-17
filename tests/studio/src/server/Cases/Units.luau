@@ -180,8 +180,8 @@ local function slots()
 		error("expected by the test")
 	end, "A test callback")
 
-	local all = Dispatch.NewSlots(2)
-	local one = Dispatch.NewSlots(1)
+	local all = Dispatch.NewSlots(2, os.clock)
+	local one = Dispatch.NewSlots(1, os.clock)
 	Check.Equal(Dispatch.Run(quick, all, one, "a", 1), true, "a callback that returns")
 	Check.Equal(seen[1], "a,1", "its arguments")
 	Check.Equal(all.Count + one.Count, 0, "slots after it returned")
@@ -266,8 +266,8 @@ local function batches()
 end
 
 local function jobs()
-	local all = Dispatch.NewSlots(4)
-	local one = Dispatch.NewSlots(4)
+	local all = Dispatch.NewSlots(4, os.clock)
+	local one = Dispatch.NewSlots(4, os.clock)
 	local ran = 0
 	Check.Equal(
 		Dispatch.Work(function()

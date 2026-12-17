@@ -14,9 +14,12 @@ export type Outbox = {
 	Messages: number,
 	-- The decode cost of every queued frame together.
 	Cost: number,
-	-- The instances the queued frames refer to, from `FirstReference`.
+	-- The instances the queued frames refer to, from `FirstReference` to `LastReference`.
+	-- The places before them are empty, so that a queue which never drains does not keep
+	-- what it has sent.
 	References: { Instance },
 	FirstReference: number,
+	LastReference: number,
 }
 
 export type PacketLimits = {
@@ -40,6 +43,7 @@ local function new(): Outbox
 		Cost = 0,
 		References = {},
 		FirstReference = 1,
+		LastReference = 0,
 	}
 end
 
@@ -90,9 +94,29 @@ local function attach(outbox: Outbox, references: { Instance })
 	if count == 0 then
 		return
 	end
-	local queued = outbox.References
-	table.move(references, 1, count, #queued + 1, queued)
+	table.move(references, 1, count, outbox.LastReference + 1, outbox.References)
+	outbox.LastReference += count
 	buffer.writeu16(outbox.Costs, (outbox.First + outbox.Messages - 1) * ENTRY + 4, count)
+end
+
+-- Removes the first `count` queued instances and returns them.
+local function detach(outbox: Outbox, count: number): { Instance }
+	local queued = outbox.References
+	local first = outbox.FirstReference
+	local last = first + count - 1
+	local references = table.move(queued, first, last, 1, {})
+	local left = outbox.LastReference - last
+	if last >= left then
+		outbox.References = table.move(queued, last + 1, outbox.LastReference, 1, {})
+		outbox.FirstReference = 1
+		outbox.LastReference = left
+	else
+		for index = first, last do
+			queued[index] = nil :: any
+		end
+		outbox.FirstReference = last + 1
+	end
+	return references
 end
 
 -- Removes and returns the next packet: as many frames from the front as the receiver's
@@ -121,19 +145,11 @@ local function take(
 		outbox.First = 0
 		outbox.Messages = 0
 		outbox.Cost = 0
-		local queued = outbox.References
-		local first = outbox.FirstReference
-		if #queued == 0 then
+		local count = outbox.LastReference - outbox.FirstReference + 1
+		if count == 0 then
 			return packet, nil
 		end
-		outbox.References = {}
-		outbox.FirstReference = 1
-		if first > #queued then
-			return packet, nil
-		elseif first == 1 then
-			return packet, queued
-		end
-		return packet, table.move(queued, first, #queued, 1, {})
+		return packet, detach(outbox, count)
 	end
 
 	local size = 0
@@ -175,15 +191,7 @@ local function take(
 	if referenceCount == 0 then
 		return packet, nil
 	end
-	local first = outbox.FirstReference
-	local references = table.move(outbox.References, first, first + referenceCount - 1, 1, {})
-	if outbox.Messages == 0 then
-		outbox.References = {}
-		outbox.FirstReference = 1
-	else
-		outbox.FirstReference = first + referenceCount
-	end
-	return packet, references
+	return packet, detach(outbox, referenceCount)
 end
 
 return table.freeze({

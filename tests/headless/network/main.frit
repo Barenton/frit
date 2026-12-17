@@ -29,3 +29,10 @@ request Find {
     returns: Item?,
     timeout: 2s,
 }
+
+// A period that a floating-point refill lands just short of.
+event Daily {
+    from: client,
+    data: (day: u16),
+    rate: 1/49s,
+}

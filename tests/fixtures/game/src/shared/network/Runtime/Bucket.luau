@@ -9,6 +9,10 @@ export type Bucket = {
 	UpdatedAt: number,
 }
 
+-- How far short of a charge the tokens may be. A refill is a sum of products, and after
+-- exactly the time one token takes it can land just under it.
+local TOLERANCE = 1e-6
+
 local function new(ratePerSecond: number, burst: number, now: number): Bucket
 	return {
 		Tokens = burst,
@@ -35,11 +39,11 @@ local function take(bucket: Bucket, amount: number, now: number): boolean
 		tokens = math.min(bucket.Burst, tokens + elapsed * bucket.Rate)
 		bucket.UpdatedAt = now
 	end
-	if tokens < amount then
+	if tokens + TOLERANCE < amount then
 		bucket.Tokens = tokens
 		return false
 	end
-	bucket.Tokens = tokens - amount
+	bucket.Tokens = math.max(0, tokens - amount)
 	return true
 end
 

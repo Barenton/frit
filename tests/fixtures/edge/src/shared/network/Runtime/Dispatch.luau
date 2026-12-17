@@ -24,6 +24,7 @@ export type Slots = {
 	-- with these when it holds no other.
 	Waiting: { [thread]: Slots },
 	SweptAt: number,
+	Clock: () -> number,
 }
 
 -- A full set of slots is searched for cancelled threads no more often than this.
@@ -34,15 +35,15 @@ local EMPTY = table.freeze({}) :: List
 local idleThread: thread? = nil
 local idleJobThread: thread? = nil
 
-local function newSlots(limit: number): Slots
-	return { Count = 0, Limit = limit, Waiting = {}, SweptAt = -math.huge }
+local function newSlots(limit: number, clock: () -> number): Slots
+	return { Count = 0, Limit = limit, Waiting = {}, SweptAt = -math.huge, Clock = clock }
 end
 
 -- Gives back the slots of callbacks whose thread was closed while it waited. Nothing runs
 -- in a thread that `task.cancel` or `coroutine.close` ends, so it cannot do this itself.
 -- Returns whether a slot is free afterwards.
 local function reclaim(slots: Slots): boolean
-	local now = os.clock()
+	local now = slots.Clock()
 	if now - slots.SweptAt < SWEEP_SECONDS then
 		return slots.Count < slots.Limit
 	end
@@ -170,7 +171,8 @@ end
 -- packet this way: the job calls one listener after another itself, taking a slot around
 -- each, so a packet costs one switch of thread and not one for each message. A job that
 -- has not finished is waiting in a listener that yielded. Its thread is recorded as holding
--- one of each of the slots given, which the job gives back when the listener returns.
+-- one of each of the slots given, which the job gives back when the listener returns. The
+-- job catches what listeners throw, so an error that leaves it is the transport's own.
 local function work(job: () -> (), slots: Slots, playerSlots: Slots?): boolean
 	local thread = idleJobThread or newJobWorker()
 	if coroutine.status(thread) ~= "suspended" then
@@ -178,7 +180,10 @@ local function work(job: () -> (), slots: Slots, playerSlots: Slots?): boolean
 		thread = newJobWorker()
 	end
 	idleJobThread = nil
-	coroutine.resume(thread, job)
+	local ok, problem = coroutine.resume(thread, job)
+	if not ok then
+		error(debug.traceback(thread, tostring(problem)), 0)
+	end
 	if idleJobThread == thread then
 		return true
 	end

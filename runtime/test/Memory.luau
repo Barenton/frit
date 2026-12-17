@@ -52,10 +52,23 @@ local clientScope: Scope? = nil
 local waiters: { Waiter } = {}
 local onLost: (() -> ())? = nil
 
+-- What threads that a transport resumed have thrown since the last frame ended.
+local failures: { string } = {}
+
 local function resume(thread: thread, ...: any)
 	local ok, problem = coroutine.resume(thread, ...)
 	if not ok then
 		error(debug.traceback(thread, tostring(problem)), 0)
+	end
+end
+
+-- Resumes a caller of the client's. The engine's scheduler keeps a thread's error from the
+-- code that resumed it, and so does this: the transport goes on, and the frame throws the
+-- error when it is over.
+local function resumeCaller(thread: thread, ...: any)
+	local ok, problem = coroutine.resume(thread, ...)
+	if not ok then
+		table.insert(failures, debug.traceback(thread, tostring(problem)))
 	end
 end
 
@@ -318,7 +331,13 @@ local function frame(seconds: number): (number, number)
 	fireServerHeartbeat(seconds)
 	fireClientHeartbeat(seconds)
 	local noticed = deliver(notices)
-	return deliver(packets), noticed
+	local delivered = deliver(packets)
+	if #failures > 0 then
+		local problem = table.concat(failures, "\n")
+		table.clear(failures)
+		error(problem, 0)
+	end
+	return delivered, noticed
 end
 
 local function step(seconds: number?): number
@@ -380,7 +399,7 @@ return table.freeze({
 		Clock = clock,
 		Delay = delay,
 		Cancel = cancel,
-		Resume = resume,
+		Resume = resumeCaller,
 		Heartbeat = clientHeartbeat,
 		AwaitReliable = awaitReliable,
 		AwaitUnreliable = awaitUnreliable,
