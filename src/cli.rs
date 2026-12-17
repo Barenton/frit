@@ -6,7 +6,7 @@ use crate::build::{self, read_text};
 use crate::config;
 use crate::conflict::Side;
 use crate::diagnostics::{self, has_errors, Code, Diagnostic, Style};
-use crate::fs::FileSystem;
+use crate::fs::{self, FileSystem};
 use crate::output::{self, Change};
 use crate::source::Sources;
 use crate::watch;
@@ -192,12 +192,14 @@ pub struct Streams<'a> {
 
 /// Creates a configuration and an example schema. Existing files are left as they are.
 pub fn init(fs: &dyn FileSystem, streams: &mut Streams) -> u8 {
-    if !matches!(fs.kind(config::FILE_NAME), Ok(None)) {
-        let _ = writeln!(
-            streams.err,
-            "error: `{}` already exists here",
-            config::FILE_NAME
-        );
+    let exists = matches!(fs.kind(config::FILE_NAME), Ok(Some(_)));
+    let problem = if exists {
+        Some(format!("`{}` already exists here", config::FILE_NAME))
+    } else {
+        fs::obstacle(fs, config::FILE_NAME).or_else(|| fs::obstacle(fs, EXAMPLE_SCHEMA_PATH))
+    };
+    if let Some(problem) = problem {
+        let _ = writeln!(streams.err, "error: {problem}");
         return EXIT_FAILED;
     }
     let mut files = vec![(config::FILE_NAME, EXAMPLE_CONFIG)];

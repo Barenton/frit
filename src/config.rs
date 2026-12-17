@@ -314,6 +314,23 @@ pub fn parse(text: &str, path: &str) -> Result<Config, Vec<Diagnostic>> {
             "`lockfile` and `manifest` are the same file".to_owned(),
         );
     }
+    let files = [
+        ("entry", &entry),
+        ("lockfile", &lockfile),
+        ("manifest", &manifest),
+    ];
+    for (name, path) in files {
+        for (other_name, other) in files {
+            if let (Some(path), Some(other)) = (path, other) {
+                if path != other && is_within(path, other) {
+                    reader.report(
+                        Code::ConfigValue,
+                        format!("`{name}` is inside `{other_name}`, which is a file"),
+                    );
+                }
+            }
+        }
+    }
 
     let output = reader.section(&table, "output");
     if let Some(output) = output {
@@ -499,16 +516,19 @@ pub fn parse(text: &str, path: &str) -> Result<Config, Vec<Diagnostic>> {
                     );
                 }
             }
-            let inputs = [
-                ("entry", &entry),
-                ("lockfile", &lockfile),
-                ("manifest", &manifest),
-            ];
-            for (input_name, input) in inputs {
-                if input.as_ref().is_some_and(|input| is_within(input, root)) {
+            for (file_name, file) in files {
+                let Some(file) = file else {
+                    continue;
+                };
+                if is_within(file, root) {
                     reader.report(
                         Code::ConfigValue,
-                        format!("`{input_name}` is inside `{name}`, which is reserved for generated files"),
+                        format!("`{file_name}` is inside `{name}`, which is reserved for generated files"),
+                    );
+                } else if is_within(root, file) {
+                    reader.report(
+                        Code::ConfigValue,
+                        format!("`{name}` is inside `{file_name}`, which is a file"),
                     );
                 }
             }
@@ -652,6 +672,31 @@ pending = 8
         // A shared prefix of the name is not a shared directory.
         let text = MINIMAL.replace("src/server/network", "src/shared/network2");
         assert_eq!(messages(&text), Vec::<String>::new());
+    }
+
+    #[test]
+    fn rejects_a_file_where_a_directory_has_to_be() {
+        for (text, message) in [
+            (
+                "manifest = \"src\"\n",
+                "`output.shared` is inside `manifest`, which is a file",
+            ),
+            (
+                "lockfile = \"src\"\n",
+                "`output.shared` is inside `lockfile`, which is a file",
+            ),
+            (
+                "lockfile = \"locks\"\nmanifest = \"locks/net.json\"\n",
+                "`manifest` is inside `lockfile`, which is a file",
+            ),
+            (
+                "lockfile = \"locks/net.json/lock\"\nmanifest = \"locks/net.json\"\n",
+                "`lockfile` is inside `manifest`, which is a file",
+            ),
+        ] {
+            let found = messages(&format!("{text}{MINIMAL}"));
+            assert!(found.iter().any(|other| other == message), "{found:?}");
+        }
     }
 
     #[test]

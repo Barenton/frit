@@ -1,7 +1,7 @@
 //! The commands, run against a project held in memory.
 
 use frit::cli::{self, Parsed, Streams};
-use frit::fs::{FileSystem, MemoryFileSystem};
+use frit::fs::{EntryKind, FileSystem, MemoryFileSystem};
 
 const CONFIG: &str = "entry = \"net/main.frit\"
 
@@ -339,6 +339,127 @@ fn stale_modules_are_deleted_and_other_files_are_kept() {
     );
 }
 
+/// `count` events from the client in one namespace.
+fn events(count: usize) -> String {
+    let mut text = String::from("namespace Game\n");
+    for index in 0..count {
+        text.push_str(&format!("event E{index:03} {{ from: client }}\n"));
+    }
+    text
+}
+
+/// Every directory below the output, whether or not it holds anything.
+fn directories(fs: &MemoryFileSystem) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut left = vec!["out".to_owned()];
+    while let Some(directory) = left.pop() {
+        for name in fs.list(&directory).unwrap() {
+            let path = format!("{directory}/{name}");
+            if fs.kind(&path).unwrap() == Some(EntryKind::Directory) {
+                left.push(path.clone());
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn a_schema_that_shrinks_leaves_no_directory_behind() {
+    for (small, large, split) in [(64, 65, "out/server/Game"), (512, 513, "out/server/Routes")] {
+        let fs = built(&events(small));
+        let before = directories(&fs);
+        for _ in 0..2 {
+            fs.write("net/main.frit", events(large).as_bytes()).unwrap();
+            assert_eq!(run(&fs, "build").code, 0);
+            assert!(directories(&fs).contains(&split.to_owned()), "{large}");
+            assert_eq!(fs.text(&format!("{split}.luau")), None);
+
+            fs.write("net/main.frit", events(small).as_bytes()).unwrap();
+            assert_eq!(run(&fs, "build").code, 0);
+            assert_eq!(directories(&fs), before, "{small}");
+            assert_eq!(run(&fs, "verify").code, 0);
+        }
+    }
+}
+
+#[test]
+fn an_empty_directory_with_a_modules_name_is_left_over() {
+    // As a compiler that only deleted files left it.
+    let fs = built(MAIN);
+    for path in ["out/server/Game/Old/a", "out/server/Mine/a"] {
+        fs.write(path, b"").unwrap();
+        fs.remove(path).unwrap();
+    }
+    fs.take_writes();
+    let outcome = run(&fs, "verify");
+    assert_eq!(outcome.code, 1);
+    assert!(outcome.err.contains(
+        "error[E0706]: `out/server/Game` is a directory left over from an earlier build"
+    ));
+    assert_eq!(run(&fs, "build").code, 0);
+    assert_eq!(
+        fs.take_writes(),
+        ["out/server/Game/Old", "out/server/Game"],
+        "and nothing else"
+    );
+    assert_eq!(run(&fs, "verify").code, 0);
+}
+
+#[test]
+fn a_file_that_takes_a_modules_name_is_a_collision() {
+    let split = "out/server/Game/Notes.luau";
+    let beside = "out/server/Game.luau";
+    for (path, schema) in [(split, events(64)), (beside, events(65))] {
+        let fs = project(&schema).with(path, "-- Mine.\n");
+        let outcome = run(&fs, "build");
+        assert_eq!(outcome.code, 1, "{path}");
+        assert!(outcome.err.contains("error[E0705]"), "{path}");
+        assert_eq!(fs.take_writes(), Vec::<String>::new(), "{path}");
+    }
+}
+
+#[test]
+fn a_module_is_known_without_a_manifest() {
+    let fs = built(MAIN).with("out/server/Mine.luau", "-- Mine.\n");
+    fs.remove(MANIFEST).unwrap();
+    // A checkout on Windows can give the modules its line endings.
+    let module = fs.text("out/server/Game.luau").unwrap();
+    fs.write(
+        "out/server/Game.luau",
+        module.replace('\n', "\r\n").as_bytes(),
+    )
+    .unwrap();
+    fs.write("net/main.frit", MAIN.replace("Game", "Renamed").as_bytes())
+        .unwrap();
+
+    assert!(run(&fs, "verify")
+        .err
+        .contains("`out/server/Game.luau` is left over from an earlier build"));
+    assert_eq!(run(&fs, "build").code, 0);
+    assert_eq!(run(&fs, "verify").code, 0);
+    let left: Vec<String> = fs
+        .paths()
+        .into_iter()
+        .filter(|path| path.ends_with("/Game.luau"))
+        .collect();
+    assert_eq!(left, Vec::<String>::new());
+    assert!(fs.text("out/server/Mine.luau").is_some());
+
+    // The same modules say that a lockfile is missing, though this schema writes others.
+    fs.remove(MANIFEST).unwrap();
+    fs.remove(LOCKFILE).unwrap();
+    fs.write("net/main.frit", MAIN.as_bytes()).unwrap();
+    fs.take_writes();
+    for command in ["check", "inspect", "verify", "build"] {
+        let outcome = run(&fs, command);
+        assert_eq!(outcome.code, 1, "{command}");
+        assert!(outcome.err.contains("error[E0605]"), "{command}");
+    }
+    assert_eq!(fs.take_writes(), Vec::<String>::new());
+}
+
 const FIVE: &str = "namespace Game
 event A { from: client }
 event B { from: client }
@@ -621,6 +742,8 @@ fn the_lockfile_and_manifest_never_replace_another_file() {
     assert!(with("manifest = \"net/main.frit\"\n").contains("error[E0703]"));
     assert!(with("lockfile = \"net/frit.manifest.json\"\n").contains("error[E0703]"));
     assert!(with("manifest = \"frit.toml\"\n").contains("error[E0705]"));
+    assert!(with("manifest = \"out\"\n").contains("error[E0703]"));
+    assert!(with("lockfile = \"out\"\n").contains("error[E0703]"));
 
     // A file that has the manifest's path and is something else.
     let fs = built(MAIN);
@@ -889,6 +1012,13 @@ fn init_creates_a_project_that_builds() {
     let fs = MemoryFileSystem::new().with("network/main.frit", "namespace Mine\n");
     assert_eq!(run(&fs, "init").code, 0);
     assert_eq!(fs.text("network/main.frit").unwrap(), "namespace Mine\n");
+
+    // Nothing is written when the schema has no place to go.
+    for path in ["network", "network/main.frit/notes"] {
+        let fs = MemoryFileSystem::new().with(path, "");
+        assert_eq!(run(&fs, "init").code, 1, "{path}");
+        assert_eq!(fs.take_writes(), Vec::<String>::new(), "{path}");
+    }
 }
 
 /// What has been written or removed under the output directories since the last call.

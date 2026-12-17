@@ -100,7 +100,7 @@ meaning between releases, and a retired code is not reused. The
 | `E0702` | A `frit.toml` that does not parse. |
 | `E0703` | A configuration key that is unknown, missing or has an invalid value. |
 | `E0704` | A configured limit the schema does not fit in, or one raised past its maximum. |
-| `E0705` | Generated output that would overwrite a file Frit does not manage. |
+| `E0705` | Generated output that would overwrite a file Frit does not manage, or share its name in the place with one. |
 | `E0706` | Generated output that is missing, changed or left over. |
 | `E0707` | An output path that leaves the project root or goes through a symbolic link. |
 | `E0708` | A file that could not be read or written. |

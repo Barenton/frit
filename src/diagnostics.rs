@@ -117,7 +117,7 @@ codes! {
     ConfigSyntax = "E0702", "A `frit.toml` that does not parse.";
     ConfigValue = "E0703", "A configuration key that is unknown, missing or has an invalid value.";
     ConfigLimit = "E0704", "A configured limit the schema does not fit in, or one raised past its maximum.";
-    OutputCollision = "E0705", "Generated output that would overwrite a file Frit does not manage.";
+    OutputCollision = "E0705", "Generated output that would overwrite a file Frit does not manage, or share its name in the place with one.";
     OutputStale = "E0706", "Generated output that is missing, changed or left over.";
     OutputPath = "E0707", "An output path that leaves the project root or goes through a symbolic link.";
     Io = "E0708", "A file that could not be read or written.";

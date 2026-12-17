@@ -4,6 +4,21 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
+## Unreleased
+
+Fixes to `v0.1.0`.
+
+The compiler:
+
+- A schema that shrinks under 65 or 513 messages no longer leaves empty
+  directories, which Rojo turned into folders with the names of modules.
+  `frit verify` reports the ones an earlier build left.
+- Modules of an earlier build are found without the manifest, so that they are
+  deleted, and IDs are not given out again when the lockfile is missing.
+- `E0703` for a lockfile or manifest at the path of a directory another path
+  needs, which failed halfway through a build.
+- `frit init` writes nothing when the schema has no place to go.
+
 ## v0.1.0
 
 The first release. Schema language version 1, wire format version 2.

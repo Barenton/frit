@@ -1,12 +1,14 @@
 //! Compares what a build produced with what is on disk, and writes the difference.
 //!
 //! Frit only ever overwrites or deletes a file it wrote itself. A file counts as its own
-//! when the manifest on disk lists it.
+//! when it is in an output directory and the manifest on disk lists it, or it starts as
+//! every generated module does.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 
 use crate::build::{read_text, Compiled};
-use crate::codegen::{self, HEADER};
+use crate::codegen::{OutputFile, HEADER};
 use crate::config::{self, Config};
 use crate::conflict;
 use crate::diagnostics::{Code, Diagnostic};
@@ -17,12 +19,15 @@ use crate::manifest;
 pub enum Change {
     Write { path: String, contents: String },
     Remove { path: String },
+    RemoveDirectory { path: String },
 }
 
 impl Change {
     pub fn path(&self) -> &str {
         match self {
-            Change::Write { path, .. } | Change::Remove { path } => path,
+            Change::Write { path, .. }
+            | Change::Remove { path }
+            | Change::RemoveDirectory { path } => path,
         }
     }
 }
@@ -37,8 +42,16 @@ pub fn missing_lockfile(
     if compiled.lockfile_on_disk.is_some() {
         return None;
     }
-    let has_manifest = matches!(fs.kind(&config.manifest), Ok(Some(_)));
-    let existing = earlier_output(fs, config, compiled, has_manifest)?;
+    // The module can be one that this schema no longer generates. A file without the header
+    // is somebody else's, and is reported as a collision if a module has to go there.
+    let existing = if matches!(fs.kind(&config.manifest), Ok(Some(_))) {
+        config.manifest.clone()
+    } else {
+        match Existing::read(fs, config) {
+            Ok(existing) => existing.generated.into_iter().next()?,
+            Err(problem) => return Some(problem),
+        }
+    };
     Some(
         Diagnostic::in_path(
             Code::LockfileMissing,
@@ -71,7 +84,7 @@ pub fn plan(
                 path,
                 format!("`{key}` is `{path}`, which is a file Frit reads"),
             ));
-        } else if let Some(problem) = unsafe_component(fs, path) {
+        } else if let Some(problem) = fs::obstacle(fs, path) {
             diagnostics.push(Diagnostic::in_path(Code::OutputPath, path, problem));
         }
     }
@@ -99,10 +112,21 @@ pub fn plan(
         );
         return None;
     }
-    let managed: BTreeSet<String> = manifests
-        .iter()
-        .flat_map(|text| managed_files(config, Some(text)))
-        .collect();
+    let existing = match Existing::read(fs, config) {
+        Ok(existing) => existing,
+        Err(problem) => {
+            diagnostics.push(problem);
+            return None;
+        }
+    };
+    // The manifest is build output and is lost with a cleaned checkout, so a module that
+    // starts as Frit's do is Frit's without one.
+    let mut managed = existing.generated.clone();
+    managed.extend(
+        manifests
+            .iter()
+            .flat_map(|text| managed_files(config, text)),
+    );
 
     // The lockfile goes first: a build interrupted after it can be run again, where one
     // that left modules and no lockfile could not tell which IDs they were built with.
@@ -114,17 +138,13 @@ pub fn plan(
         });
     }
     for file in &compiled.files {
-        if let Some(problem) = unsafe_component(fs, &file.path) {
+        if let Some(problem) = fs::obstacle(fs, &file.path) {
             diagnostics.push(Diagnostic::in_path(Code::OutputPath, &file.path, problem));
             continue;
         }
         match read_text(fs, &file.path, diagnostics) {
             Some(Some(existing)) if existing == file.contents => {}
-            // A module that starts as Frit's do is Frit's, with or without a manifest that
-            // says so. The manifest is build output and is lost with a cleaned checkout.
-            Some(Some(existing))
-                if !managed.contains(&file.path) && !existing.starts_with(HEADER) =>
-            {
+            Some(Some(_)) if !managed.contains(&file.path) => {
                 diagnostics.push(
                     Diagnostic::in_path(
                         Code::OutputCollision,
@@ -142,18 +162,37 @@ pub fn plan(
         }
     }
 
+    let mut removed = BTreeSet::new();
     for path in &managed {
         if compiled.files.iter().any(|file| file.path == *path) {
             continue;
         }
         // A directory that became a link since the manifest was written leads to files
         // that are not Frit's.
-        if let Some(problem) = unsafe_component(fs, path) {
+        if let Some(problem) = fs::obstacle(fs, path) {
             diagnostics.push(Diagnostic::in_path(Code::OutputPath, path, problem));
         } else if matches!(fs.kind(path), Ok(Some(EntryKind::File))) {
             changes.push(Change::Remove { path: path.clone() });
+            removed.insert(path.as_str());
         }
     }
+    let emptied = existing.emptied(&compiled.files, &removed);
+    let roots = config.output_roots();
+    for (path, module) in existing.clashes(&compiled.files, &roots, &removed, &emptied) {
+        diagnostics.push(
+            Diagnostic::in_path(
+                Code::OutputCollision,
+                &path,
+                format!("`{path}` would have the same name in the place as `{module}`, and was not generated by Frit"),
+            )
+            .with_help("move it, or point the output somewhere else"),
+        );
+    }
+    changes.extend(
+        emptied
+            .into_iter()
+            .map(|path| Change::RemoveDirectory { path }),
+    );
 
     if manifest_on_disk.as_deref() != Some(compiled.manifest.as_str()) {
         changes.push(Change::Write {
@@ -165,75 +204,162 @@ pub fn plan(
     (diagnostics.len() == before).then_some(changes)
 }
 
-/// A file left by an earlier build: the manifest, or a module at a path this build writes
-/// that carries the generated header. A file without the header is somebody else's, and is
-/// reported as a collision instead.
-fn earlier_output<'c>(
-    fs: &dyn FileSystem,
-    config: &'c Config,
-    compiled: &'c Compiled,
-    has_manifest: bool,
-) -> Option<&'c str> {
-    if has_manifest {
-        return Some(&config.manifest);
-    }
-    compiled
-        .files
-        .iter()
-        .map(|file| file.path.as_str())
-        .find(|path| {
-            fs.read(path)
-                .is_ok_and(|bytes| bytes.starts_with(codegen::HEADER.as_bytes()))
-        })
-}
-
 /// The files the manifest on disk lists, limited to those inside the current output
 /// directories. A manifest is only trusted that far: it is a file anyone can edit.
-fn managed_files(config: &Config, manifest_on_disk: Option<&str>) -> Vec<String> {
-    let listed = manifest_on_disk
-        .and_then(manifest::outputs)
-        .unwrap_or_default();
-    listed
+fn managed_files(config: &Config, manifest_on_disk: &str) -> Vec<String> {
+    manifest::outputs(manifest_on_disk)
+        .unwrap_or_default()
         .into_iter()
         .filter(|path| {
             let plain = path
                 .split('/')
                 .all(|segment| !matches!(segment, "" | "." | ".."))
                 && !path.contains('\\');
-            let inside = config.output_roots().iter().any(|root| {
-                path.strip_prefix(root)
-                    .is_some_and(|rest| rest.starts_with('/'))
-            });
+            let inside = config
+                .output_roots()
+                .iter()
+                .any(|root| is_below(path, root));
             plain && inside
         })
         .collect()
 }
 
-/// Why a path cannot be written, if one of the directories on the way is a symbolic link or
-/// a file.
-fn unsafe_component(fs: &dyn FileSystem, path: &str) -> Option<String> {
-    let mut current = String::new();
-    let segments: Vec<&str> = path.split('/').collect();
-    for (index, segment) in segments.iter().enumerate() {
-        current = fs::join(&current, segment);
-        let last = index + 1 == segments.len();
-        match fs.kind(&current) {
-            Ok(Some(EntryKind::Symlink)) => {
-                return Some(format!(
-                    "`{current}` is a symbolic link, and Frit does not write through them"
-                ))
+/// What is below the output directories. Links are not followed.
+#[derive(Default)]
+struct Existing {
+    /// Every directory, without the output directories themselves.
+    directories: BTreeSet<String>,
+    /// Everything else.
+    entries: BTreeSet<String>,
+    /// The modules among the entries that start as Frit's do.
+    generated: BTreeSet<String>,
+}
+
+impl Existing {
+    fn read(fs: &dyn FileSystem, config: &Config) -> Result<Existing, Diagnostic> {
+        let mut existing = Existing::default();
+        for root in config.output_roots() {
+            let failed = |error: io::Error| {
+                Diagnostic::in_path(Code::Io, root, format!("cannot read `{root}`: {error}"))
+            };
+            // A root below a file is a problem with the path, which `fs::obstacle` words.
+            if matches!(fs.kind(root), Ok(Some(EntryKind::Directory))) {
+                existing.walk(fs, root).map_err(failed)?;
             }
-            Ok(Some(EntryKind::File)) if !last => {
-                return Some(format!("`{current}` is a file, not a directory"))
-            }
-            Ok(Some(EntryKind::Directory)) if last => {
-                return Some(format!("`{current}` is a directory"))
-            }
-            Ok(_) => {}
-            Err(error) => return Some(format!("cannot inspect `{current}`: {error}")),
         }
+        Ok(existing)
     }
-    None
+
+    fn walk(&mut self, fs: &dyn FileSystem, directory: &str) -> io::Result<()> {
+        for name in fs.list(directory)? {
+            let path = fs::join(directory, &name);
+            match fs.kind(&path)? {
+                Some(EntryKind::Directory) => {
+                    self.walk(fs, &path)?;
+                    self.directories.insert(path);
+                }
+                Some(EntryKind::File) => {
+                    if path.ends_with(".luau") && is_generated(&fs.read(&path)?) {
+                        self.generated.insert(path.clone());
+                    }
+                    self.entries.insert(path);
+                }
+                Some(EntryKind::Symlink) | None => {
+                    self.entries.insert(path);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The directories a build leaves with nothing in them, deepest first: the ones its
+    /// removals empty, and ones already empty that share a module's name. Rojo makes a
+    /// Folder of an empty directory, and a module beside it could then not be found by its
+    /// name.
+    fn emptied(&self, files: &[OutputFile], removed: &BTreeSet<&str>) -> Vec<String> {
+        let modules: BTreeSet<&str> = files
+            .iter()
+            .filter_map(|file| file.path.strip_suffix(".luau"))
+            .collect();
+        let shares_a_name = |directory: &str| {
+            let mut current = directory;
+            while !current.is_empty() {
+                if modules.contains(current) {
+                    return true;
+                }
+                current = fs::parent(current);
+            }
+            false
+        };
+        self.directories
+            .iter()
+            .rev()
+            .filter(|directory| {
+                let holds = |path: &str| is_below(path, directory);
+                let kept = files.iter().any(|file| holds(&file.path))
+                    || self
+                        .entries
+                        .iter()
+                        .any(|path| holds(path) && !removed.contains(path.as_str()));
+                !kept && (removed.iter().any(|path| holds(path)) || shares_a_name(directory))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// What somebody else put where it would get the same name in the place as one of this
+    /// build's modules, with the module it clashes with.
+    fn clashes<'a>(
+        &'a self,
+        files: &'a [OutputFile],
+        roots: &[&str],
+        removed: &BTreeSet<&str>,
+        emptied: &[String],
+    ) -> BTreeMap<String, &'a str> {
+        let written: BTreeSet<&str> = files.iter().map(|file| file.path.as_str()).collect();
+        let mut clashes = BTreeMap::new();
+        for file in files {
+            let module = file.path.strip_suffix(".luau").unwrap_or(&file.path);
+            let directories = std::iter::successors(Some(fs::parent(&file.path)), |directory| {
+                Some(fs::parent(directory))
+            })
+            .take_while(|directory| !roots.contains(directory));
+            for node in std::iter::once(module).chain(directories) {
+                if node == module
+                    && self.directories.contains(module)
+                    && !emptied.iter().any(|directory| directory == module)
+                {
+                    clashes.insert(module.to_owned(), file.path.as_str());
+                }
+                for extension in [".luau", ".lua"] {
+                    let path = format!("{node}{extension}");
+                    if self.entries.contains(&path)
+                        && !written.contains(path.as_str())
+                        && !removed.contains(path.as_str())
+                    {
+                        clashes.insert(path, file.path.as_str());
+                    }
+                }
+            }
+        }
+        clashes
+    }
+}
+
+fn is_below(path: &str, directory: &str) -> bool {
+    path.strip_prefix(directory)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Whether a module starts as every one Frit writes does, with the line endings of any
+/// checkout.
+fn is_generated(contents: &[u8]) -> bool {
+    let mut lines = contents.split(|byte| *byte == b'\n');
+    HEADER.lines().all(|expected| {
+        lines
+            .next()
+            .is_some_and(|line| line.strip_suffix(b"\r").unwrap_or(line) == expected.as_bytes())
+    })
 }
 
 pub fn apply(fs: &dyn FileSystem, changes: &[Change]) -> Result<(), Diagnostic> {
@@ -241,6 +367,7 @@ pub fn apply(fs: &dyn FileSystem, changes: &[Change]) -> Result<(), Diagnostic> 
         let result = match change {
             Change::Write { path, contents } => fs.write(path, contents.as_bytes()),
             Change::Remove { path } => fs.remove(path),
+            Change::RemoveDirectory { path } => fs.remove_directory(path),
         };
         result.map_err(|error| {
             Diagnostic::in_path(
@@ -290,6 +417,9 @@ pub fn report_stale(
         } else {
             let message = match change {
                 Change::Remove { .. } => format!("`{path}` is left over from an earlier build"),
+                Change::RemoveDirectory { .. } => {
+                    format!("`{path}` is a directory left over from an earlier build")
+                }
                 Change::Write { .. } => match fs.kind(path) {
                     Ok(Some(_)) => format!("`{path}` differs from what the schema generates"),
                     _ => format!("`{path}` is missing"),

@@ -68,13 +68,23 @@ error, not a warning: a misspelled limit would otherwise be ignored.
 
 The three output directories are reserved for generated files. None of them
 may contain another, and the entry file, the lockfile and the manifest must be
-outside all three.
+outside all three. None of those files may have the path of a directory that
+another path needs: `manifest = "src"` is an error with an output in
+`src/shared`.
+
+A module in an output directory that starts with the header Frit writes is
+Frit's, whether or not a manifest lists it. The build replaces it, or deletes
+it when the schema no longer generates it. Any other file there is left alone,
+and is an error when it is in the way: at the path of a generated module, or
+where Rojo would give it and a module the same name, such as a hand-written
+file in `Shop/` beside `Shop.luau`. A directory that a build empties, or an
+empty one with the name of a module, is deleted too.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
-| `frit init` | Writes a `frit.toml` and an example schema in the working directory. It fails if `frit.toml` exists, and it leaves an existing schema alone. |
+| `frit init` | Writes a `frit.toml` and an example schema in the working directory. It leaves an existing schema alone, and fails without writing anything if `frit.toml` exists or the schema has no place to go. |
 | `frit build` | Compiles the schema and brings the generated modules, the lockfile and the manifest up to date. If anything is wrong, it writes nothing. |
 | `frit build --locked` | The same, but fails if the lockfile would change. |
 | `frit build --resolve ours`, `frit build --resolve theirs` | The same, for a lockfile that a merge left in conflict: [keeps every ID of the named side](identity.md#merge-conflicts). Not with `--locked` or `--watch`. |

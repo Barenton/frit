@@ -4,7 +4,7 @@
 //! is the root itself.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -32,6 +32,9 @@ pub trait FileSystem {
     fn write(&self, path: &str, contents: &[u8]) -> io::Result<()>;
 
     fn remove(&self, path: &str) -> io::Result<()>;
+
+    /// Removes a directory that has nothing in it, and fails for any other.
+    fn remove_directory(&self, path: &str) -> io::Result<()>;
 }
 
 pub fn join(directory: &str, name: &str) -> String {
@@ -44,6 +47,33 @@ pub fn join(directory: &str, name: &str) -> String {
 
 pub fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(directory, _)| directory)
+}
+
+/// Why a path cannot be written, if one of the directories on the way is a symbolic link or
+/// a file, or if the path itself is a link or a directory.
+pub fn obstacle(fs: &dyn FileSystem, path: &str) -> Option<String> {
+    let mut current = String::new();
+    let segments: Vec<&str> = path.split('/').collect();
+    for (index, segment) in segments.iter().enumerate() {
+        current = join(&current, segment);
+        let last = index + 1 == segments.len();
+        match fs.kind(&current) {
+            Ok(Some(EntryKind::Symlink)) => {
+                return Some(format!(
+                    "`{current}` is a symbolic link, and Frit does not write through them"
+                ))
+            }
+            Ok(Some(EntryKind::File)) if !last => {
+                return Some(format!("`{current}` is a file, not a directory"))
+            }
+            Ok(Some(EntryKind::Directory)) if last => {
+                return Some(format!("`{current}` is a directory"))
+            }
+            Ok(_) => {}
+            Err(error) => return Some(format!("cannot inspect `{current}`: {error}")),
+        }
+    }
+    None
 }
 
 pub struct DiskFileSystem {
@@ -83,10 +113,9 @@ impl FileSystem for DiskFileSystem {
     fn list(&self, directory: &str) -> io::Result<Vec<String>> {
         let mut names = Vec::new();
         for entry in std::fs::read_dir(self.resolve(directory))? {
-            // A name that is not Unicode cannot be written in a schema or a configuration.
-            if let Ok(name) = entry?.file_name().into_string() {
-                names.push(name);
-            }
+            // A name that is not Unicode cannot be written in a schema or a configuration,
+            // so it only has to show that the directory is not empty.
+            names.push(entry?.file_name().to_string_lossy().into_owned());
         }
         Ok(names)
     }
@@ -133,15 +162,21 @@ impl FileSystem for DiskFileSystem {
     fn remove(&self, path: &str) -> io::Result<()> {
         std::fs::remove_file(self.resolve(path))
     }
+
+    fn remove_directory(&self, path: &str) -> io::Result<()> {
+        std::fs::remove_dir(self.resolve(path))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MemoryEntry {
     File(Vec<u8>),
     Symlink,
+    Directory,
 }
 
-/// A file system held in memory. Directories exist as long as something is inside them.
+/// A file system held in memory. A directory that had something inside it stays when that is
+/// gone, as it does on a disk.
 #[derive(Default)]
 pub struct MemoryFileSystem {
     entries: RefCell<BTreeMap<String, MemoryEntry>>,
@@ -182,8 +217,14 @@ impl MemoryFileSystem {
         }
     }
 
+    /// Every file and link, in byte order.
     pub fn paths(&self) -> Vec<String> {
-        self.entries.borrow().keys().cloned().collect()
+        self.entries
+            .borrow()
+            .iter()
+            .filter(|(_, entry)| **entry != MemoryEntry::Directory)
+            .map(|(path, _)| path.clone())
+            .collect()
     }
 
     /// The paths written or removed since the last call, in order.
@@ -194,6 +235,7 @@ impl MemoryFileSystem {
     fn is_directory(&self, path: &str) -> bool {
         let prefix = format!("{path}/");
         path.is_empty()
+            || self.entries.borrow().get(path) == Some(&MemoryEntry::Directory)
             || self
                 .entries
                 .borrow()
@@ -211,6 +253,7 @@ impl FileSystem for MemoryFileSystem {
         Ok(match self.entries.borrow().get(path) {
             Some(MemoryEntry::File(_)) => Some(EntryKind::File),
             Some(MemoryEntry::Symlink) => Some(EntryKind::Symlink),
+            Some(MemoryEntry::Directory) => Some(EntryKind::Directory),
             None if self.is_directory(path) => Some(EntryKind::Directory),
             None => None,
         })
@@ -225,15 +268,14 @@ impl FileSystem for MemoryFileSystem {
         } else {
             format!("{directory}/")
         };
-        let mut names: Vec<String> = self
+        let names: BTreeSet<String> = self
             .entries
             .borrow()
             .keys()
             .filter_map(|entry| entry.strip_prefix(&prefix))
             .map(|rest| rest.split('/').next().unwrap_or(rest).to_owned())
             .collect();
-        names.dedup();
-        Ok(names)
+        Ok(names.into_iter().collect())
     }
 
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
@@ -253,12 +295,27 @@ impl FileSystem for MemoryFileSystem {
 
     fn remove(&self, path: &str) -> io::Result<()> {
         match self.entries.borrow_mut().remove(path) {
-            Some(_) => {
-                self.writes.borrow_mut().push(path.to_owned());
-                Ok(())
-            }
-            None => Err(not_found(path)),
+            Some(_) => {}
+            None => return Err(not_found(path)),
         }
+        let mut directory = parent(path);
+        while !directory.is_empty() {
+            self.entries
+                .borrow_mut()
+                .insert(directory.to_owned(), MemoryEntry::Directory);
+            directory = parent(directory);
+        }
+        self.writes.borrow_mut().push(path.to_owned());
+        Ok(())
+    }
+
+    fn remove_directory(&self, path: &str) -> io::Result<()> {
+        if !self.list(path)?.is_empty() {
+            return Err(io::Error::other(format!("{path} is not empty")));
+        }
+        self.entries.borrow_mut().remove(path);
+        self.writes.borrow_mut().push(path.to_owned());
+        Ok(())
     }
 }
 
@@ -278,6 +335,18 @@ mod tests {
         assert_eq!(fs.kind("a/b").unwrap(), Some(EntryKind::Directory));
         assert_eq!(fs.kind("a/x").unwrap(), None);
         assert!(fs.list("a/x").is_err());
+    }
+
+    #[test]
+    fn memory_keeps_a_directory_that_was_emptied() {
+        let fs = MemoryFileSystem::new().with("a/b/c", "").with("a/b-d", "");
+        assert!(fs.remove_directory("a/b").is_err());
+        fs.remove("a/b/c").unwrap();
+        assert_eq!(fs.kind("a/b").unwrap(), Some(EntryKind::Directory));
+        assert_eq!(fs.list("a").unwrap(), ["b", "b-d"]);
+        assert_eq!(fs.paths(), ["a/b-d"]);
+        fs.remove_directory("a/b").unwrap();
+        assert_eq!(fs.kind("a/b").unwrap(), None);
     }
 
     #[test]
