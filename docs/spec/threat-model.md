@@ -1,8 +1,8 @@
 # Threat model
 
 This document states what Frit defends against, what it leaves to the game,
-and which risks remain. It is a draft until the first compiler release. The
-mechanisms it refers to are specified in [runtime behavior](runtime.md).
+and which risks remain. The mechanisms it refers to are specified in
+[runtime behavior](runtime.md).
 
 ## Trust
 

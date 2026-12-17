@@ -1,9 +1,8 @@
 # Runtime behavior
 
 This document specifies what the generated runtime does: startup, the
-handshake, sending, receiving, dispatch, limits and failure. It is a draft
-until the first compiler release. API names are the intended ones, but
-signatures can still change while the runtime is built.
+handshake, sending, receiving, dispatch, limits and failure. It
+[can change](../versioning.md#between-releases) before 1.0.
 
 The byte layout these rules operate on is in the [wire format](wire.md).
 

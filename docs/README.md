@@ -25,7 +25,7 @@ warning codes. The [performance notes](performance.md) say where the runtime's
 time goes, which optimizations were kept or rejected and why, and what is left
 to research.
 
-These are drafts. They describe version 1 of the schema language and version 2
+These can change before 1.0. They describe version 1 of the schema language and version 2
 of the wire format, and can change until 1.0.
 
 ## Open questions

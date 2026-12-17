@@ -1,7 +1,8 @@
 # Project and output
 
 This document specifies the project configuration, the compiler's commands and
-the files it writes. It is a draft until the first compiler release.
+the files it writes. It [can change](../versioning.md#between-releases) before
+1.0.
 
 ## Configuration
 

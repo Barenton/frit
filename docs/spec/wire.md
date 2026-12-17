@@ -1,8 +1,8 @@
 # Wire format
 
-This document specifies wire format version 1: what Frit puts in a remote
-call and how each [schema type](schema.md) is laid out in bytes. It is a draft
-until the first compiler release.
+This document specifies wire format version 2: what Frit puts in a remote
+call and how each [schema type](schema.md) is laid out in bytes. It
+[can change](../versioning.md#between-releases) before 1.0.
 
 The format favors fixed-width fields and explicit lengths over compactness.
 Every read can be bounds-checked before it happens, and a receiver can walk a
@@ -14,8 +14,9 @@ A network uses one `RemoteEvent` for reliable messages and one
 `UnreliableRemoteEvent` for unreliable ones. The unreliable remote exists only
 if the schema declares an unreliable event.
 
-Every call passes exactly one argument, a `buffer` holding one packet. A call
-with any other argument shape is malformed.
+A call passes a `buffer` holding one packet. A reliable call whose frames
+[refer to instances](#instance-references) passes an array of them as a second
+argument. A call with any other argument shape is malformed.
 
 ## Conventions
 
@@ -34,10 +35,6 @@ has no header of its own. An empty buffer is malformed.
 packet = frame { frame }
 frame  = id:u16  length:u16  payload:length bytes
 ```
-
-A reliable call can carry a second argument beside the packet: an array of the
-instances its frames [refer to](#instance-references). A call whose frames
-refer to none has no second argument.
 
 `id` is a message ID. `length` is the size of the payload that follows, from 0
 to 65,535. A frame's payload must be consumed exactly by its decoder. Bytes

@@ -1,8 +1,8 @@
 # Protocol identity
 
 This document specifies how messages get their IDs, how those IDs stay stable
-in the lockfile, and how the protocol fingerprint is computed. It is a draft
-until the first compiler release.
+in the lockfile, and how the protocol fingerprint is computed. It
+[can change](../versioning.md#between-releases) before 1.0.
 
 Two things are kept apart on purpose. A stable ID means a message keeps its
 number while unrelated messages come and go. It does not mean two different

@@ -1,8 +1,8 @@
 # Schema language
 
-This document specifies the `.frit` schema language, version 1. It is a draft
-until the first compiler release. The byte layout of each type is defined in
-the [wire format](wire.md).
+This document specifies the `.frit` schema language, version 1. It
+[can change](../versioning.md#between-releases) before 1.0. The byte layout of
+each type is defined in the [wire format](wire.md).
 
 A schema is declarative. It contains no expressions, no conditionals and no
 code, and the compiler never reads anything it was not pointed at through an
