@@ -369,7 +369,7 @@ sides: it is replaced, and a file either side lists is Frit's own.
 
 A build cannot replace several files in one step. It replaces each file by
 writing a temporary file beside it and renaming that over it, and it works in
-this order: the lockfile, generated modules, deletions, the manifest. If a
+this order: the lockfile, deletions, generated modules, the manifest. If a
 build is interrupted, the manifest on disk no longer matches, and
 `frit verify` reports it. Running `frit build` again finishes the job, a
 first build included, because the lockfile is already there.

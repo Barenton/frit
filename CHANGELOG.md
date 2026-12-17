@@ -10,6 +10,9 @@ change.
   packet in every frame that had a message, so at 144 frames a second it could
   pass the server's packet budget with traffic that is fine at 60. The client
   now holds a flush back when it would go over.
+- A namespace can be renamed by letter case alone, such as `Ui` to `UI`, on
+  Windows and macOS. `frit build` took its own modules for somebody else's and
+  stopped.
 
 ## v0.2.0
 

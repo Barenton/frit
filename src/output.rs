@@ -137,14 +137,16 @@ pub fn plan(
             contents: compiled.lockfile.clone(),
         });
     }
+    let mut writes = Vec::new();
     for file in &compiled.files {
         if let Some(problem) = fs::obstacle(fs, &file.path) {
             diagnostics.push(Diagnostic::in_path(Code::OutputPath, &file.path, problem));
             continue;
         }
+        let spelling = existing.spelling(&file.path);
         match read_text(fs, &file.path, diagnostics) {
-            Some(Some(existing)) if existing == file.contents => {}
-            Some(Some(_)) if !managed.contains(&file.path) => {
+            Some(Some(text)) if text == file.contents && spelling == file.path => {}
+            Some(Some(_)) if !managed.contains(spelling) => {
                 diagnostics.push(
                     Diagnostic::in_path(
                         Code::OutputCollision,
@@ -154,7 +156,7 @@ pub fn plan(
                     .with_help("move the file, or point the output somewhere else"),
                 );
             }
-            Some(_) => changes.push(Change::Write {
+            Some(_) => writes.push(Change::Write {
                 path: file.path.clone(),
                 contents: file.contents.clone(),
             }),
@@ -162,6 +164,8 @@ pub fn plan(
         }
     }
 
+    // What is left over goes before the modules are written. Where the disk ignores letter
+    // case, a module whose name changed only in that would otherwise be deleted again.
     let mut removed = BTreeSet::new();
     for path in &managed {
         if compiled.files.iter().any(|file| file.path == *path) {
@@ -171,7 +175,7 @@ pub fn plan(
         // that are not Frit's.
         if let Some(problem) = fs::obstacle(fs, path) {
             diagnostics.push(Diagnostic::in_path(Code::OutputPath, path, problem));
-        } else if matches!(fs.kind(path), Ok(Some(EntryKind::File))) {
+        } else if existing.entries.contains(path) {
             changes.push(Change::Remove { path: path.clone() });
             removed.insert(path.as_str());
         }
@@ -193,6 +197,7 @@ pub fn plan(
             .into_iter()
             .map(|path| Change::RemoveDirectory { path }),
     );
+    changes.extend(writes);
 
     if manifest_on_disk.as_deref() != Some(compiled.manifest.as_str()) {
         changes.push(Change::Write {
@@ -270,6 +275,18 @@ impl Existing {
             }
         }
         Ok(())
+    }
+
+    /// How a path is written on disk. It differs only where the disk ignores letter case,
+    /// and is the path itself when nothing is there.
+    fn spelling<'a>(&'a self, path: &'a str) -> &'a str {
+        if self.entries.contains(path) {
+            return path;
+        }
+        self.entries
+            .iter()
+            .find(|entry| entry.eq_ignore_ascii_case(path))
+            .map_or(path, String::as_str)
     }
 
     /// The directories a build leaves with nothing in them, deepest first: the ones its

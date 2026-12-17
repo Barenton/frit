@@ -1,5 +1,7 @@
 //! The commands, run against a project held in memory.
 
+use std::io;
+
 use frit::cli::{self, Parsed, Streams};
 use frit::fs::{EntryKind, FileSystem, MemoryFileSystem};
 
@@ -30,7 +32,7 @@ struct Outcome {
     err: String,
 }
 
-fn run(fs: &MemoryFileSystem, line: &str) -> Outcome {
+fn run(fs: &dyn FileSystem, line: &str) -> Outcome {
     let arguments: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
     let Parsed::Run(invocation) = cli::parse_arguments(&arguments) else {
         panic!("`{line}` does not parse");
@@ -323,12 +325,12 @@ fn stale_modules_are_deleted_and_other_files_are_kept() {
     assert_eq!(
         two_namespaces.take_writes(),
         [
+            "out/shared/Codecs/More.luau",
+            "out/shared/Types/More.luau",
             "out/client/Game.luau",
             "out/server/Game.luau",
             "out/shared/Messages/Game.luau",
             "out/shared/Protocol.luau",
-            "out/shared/Codecs/More.luau",
-            "out/shared/Types/More.luau",
             MANIFEST,
         ]
     );
@@ -381,6 +383,87 @@ fn a_schema_that_shrinks_leaves_no_directory_behind() {
             assert_eq!(directories(&fs), before, "{small}");
             assert_eq!(run(&fs, "verify").code, 0);
         }
+    }
+}
+
+/// A disk that finds a file whatever the letter case of its path, and keeps the spelling the
+/// file was made with, as those of Windows and macOS do.
+struct AnyCase(MemoryFileSystem);
+
+impl AnyCase {
+    fn spelled(&self, path: &str) -> String {
+        let mut found = String::new();
+        for segment in path.split('/') {
+            let names = self.0.list(&found).unwrap_or_default();
+            let name = names
+                .iter()
+                .find(|name| name.eq_ignore_ascii_case(segment))
+                .map_or(segment, String::as_str);
+            found = frit::fs::join(&found, name);
+        }
+        found
+    }
+}
+
+impl FileSystem for AnyCase {
+    fn kind(&self, path: &str) -> io::Result<Option<EntryKind>> {
+        self.0.kind(&self.spelled(path))
+    }
+
+    fn list(&self, directory: &str) -> io::Result<Vec<String>> {
+        self.0.list(&self.spelled(directory))
+    }
+
+    fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        self.0.read(&self.spelled(path))
+    }
+
+    fn write(&self, path: &str, contents: &[u8]) -> io::Result<()> {
+        self.0.write(&self.spelled(path), contents)
+    }
+
+    fn remove(&self, path: &str) -> io::Result<()> {
+        self.0.remove(&self.spelled(path))
+    }
+
+    fn remove_directory(&self, path: &str) -> io::Result<()> {
+        self.0.remove_directory(&self.spelled(path))
+    }
+}
+
+#[test]
+fn a_namespace_is_renamed_by_letter_case() {
+    // The second schema has a namespace in parts, whose directories change their case.
+    let events: String = (0..65)
+        .map(|index| format!("event E{index} {{ from: client }}\n"))
+        .collect();
+    for body in [
+        "struct Item { id: u32 }\nevent Open { from: client, data: (item: Item) }\n",
+        &events,
+    ] {
+        let before = format!("namespace Ui\n{body}");
+        let after = format!("namespace UI\n{body}");
+        // The renamed messages have new IDs, so a build from nothing has other parts.
+        let exact = built(&before);
+        exact.write("net/main.frit", after.as_bytes()).unwrap();
+        assert_eq!(run(&exact, "build").code, 0);
+        let expected = exact.paths();
+
+        let fs = AnyCase(project(&before));
+        assert_eq!(run(&fs, "build").code, 0);
+        fs.write("net/main.frit", after.as_bytes()).unwrap();
+        for _ in 0..2 {
+            let outcome = run(&fs, "build");
+            assert_eq!((outcome.code, outcome.err.as_str()), (0, ""));
+            assert_eq!(fs.0.paths(), expected);
+        }
+        assert_eq!(run(&fs, "verify").code, 0);
+
+        // A manifest from before the rename lists the same files under their old names.
+        let manifest = built(&before).text(MANIFEST).unwrap();
+        fs.write(MANIFEST, manifest.as_bytes()).unwrap();
+        assert_eq!(run(&fs, "build").code, 0);
+        assert_eq!(fs.0.paths(), expected);
     }
 }
 
