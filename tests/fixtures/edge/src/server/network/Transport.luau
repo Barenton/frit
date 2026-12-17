@@ -300,7 +300,7 @@ local function runCallbacks(list: Dispatch.List, session: Session, expected: Ses
 		if state ~= "Ready" or sessions[player] ~= session or session.State ~= expected then
 			return
 		end
-		if entry.Connected and not Dispatch.Run(entry, callbackSlots, nil, player, ...) then
+		if entry.Connected and not Dispatch.Run(entry, callbackSlots, player, ...) then
 			Report.Count("Overloaded")
 		end
 	end

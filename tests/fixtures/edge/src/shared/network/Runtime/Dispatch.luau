@@ -88,14 +88,10 @@ local function failed(entry: Entry, problem: unknown)
 	end
 end
 
-local function invoke(thread: thread, entry: Entry, slots: Slots, playerSlots: Slots?, ...: any)
+local function invoke(thread: thread, entry: Entry, slots: Slots, ...: any)
 	local ok, problem = xpcall(entry.Callback :: any, debug.traceback :: any, ...)
 	slots.Count -= 1
 	slots.Waiting[thread] = nil
-	if playerSlots then
-		playerSlots.Count -= 1
-		playerSlots.Waiting[thread] = nil
-	end
 	if not ok then
 		failed(entry, problem)
 	end
@@ -116,37 +112,28 @@ local function newWorker(): thread
 	return thread
 end
 
--- Starts the callback unless a limit is reached. A callback that returns without yielding
+-- Starts the callback unless the limit is reached. A callback that returns without yielding
 -- has given its slot back by the time this returns.
-local function run(entry: Entry, slots: Slots, playerSlots: Slots?, ...: any): boolean
+local function run(entry: Entry, slots: Slots, ...: any): boolean
 	if slots.Count >= slots.Limit and not reclaim(slots) then
 		return false
 	end
-	if playerSlots and playerSlots.Count >= playerSlots.Limit and not reclaim(playerSlots) then
-		return false
-	end
 	slots.Count += 1
-	if playerSlots then
-		playerSlots.Count += 1
-	end
 
 	local thread = idleThread or newWorker()
 	idleThread = nil
 	-- Resuming the worker directly costs less than half of what `task.spawn` does. The
 	-- callback still has a thread to itself: when it yields, the scheduler resumes it.
-	if not coroutine.resume(thread, entry, slots, playerSlots, ...) then
+	if not coroutine.resume(thread, entry, slots, ...) then
 		-- The idle worker was closed by code that had kept its thread.
 		thread = newWorker()
 		idleThread = nil
-		coroutine.resume(thread, entry, slots, playerSlots, ...)
+		coroutine.resume(thread, entry, slots, ...)
 	end
 	if idleThread ~= thread then
-		-- The callback yielded. Its thread is remembered so that its slots can be found
+		-- The callback yielded. Its thread is remembered so that its slot can be found
 		-- again if it never returns here.
-		slots.Waiting[thread] = playerSlots or slots
-		if playerSlots then
-			playerSlots.Waiting[thread] = slots
-		end
+		slots.Waiting[thread] = slots
 	end
 	return true
 end

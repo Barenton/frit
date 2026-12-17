@@ -21,15 +21,6 @@ local function new(ratePerSecond: number, burst: number, now: number): Bucket
 	}
 end
 
-local function available(bucket: Bucket, now: number): number
-	local elapsed = now - bucket.UpdatedAt
-	if elapsed > 0 then
-		bucket.Tokens = math.min(bucket.Burst, bucket.Tokens + elapsed * bucket.Rate)
-		bucket.UpdatedAt = now
-	end
-	return bucket.Tokens
-end
-
 -- A refused charge takes nothing.
 local function take(bucket: Bucket, amount: number, now: number): boolean
 	local tokens = bucket.Tokens
@@ -46,14 +37,7 @@ local function take(bucket: Bucket, amount: number, now: number): boolean
 	return true
 end
 
--- For a charge that `available` has already shown to fit.
-local function spend(bucket: Bucket, amount: number)
-	bucket.Tokens = math.max(0, bucket.Tokens - amount)
-end
-
 return table.freeze({
 	new = new,
-	Available = available,
 	Take = take,
-	Spend = spend,
 })
