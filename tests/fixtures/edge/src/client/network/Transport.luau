@@ -5,6 +5,7 @@
 local Shared = game:GetService("ReplicatedStorage")["Edge Shared"].network
 
 local Batch = require(Shared.Runtime.Batch)
+local Bucket = require(Shared.Runtime.Bucket)
 local Dispatch = require(Shared.Runtime.Dispatch)
 local Link = require(script.Parent.Link)
 local Outbox = require(Shared.Runtime.Outbox)
@@ -134,6 +135,10 @@ local PACKET_LIMITS = table.freeze({
 	Cost = LIMITS.DecodeCostToServer,
 }) :: Outbox.PacketLimits
 local FRAMES_TO_CLIENT = LIMITS.FramesToClient
+-- The server's packet budget, which a flush on every frame of a fast screen would pass.
+local PACKET_RATE = Protocol.PacketsPerSecond
+-- Half of what the server's bucket holds, and never less than one flush takes.
+local PACKET_BURST = math.max(2, PACKET_RATE)
 local BATCH_BYTES = LIMITS.UnreliablePacket
 local BATCH_FRAMES = LIMITS.FramesToServer
 local BATCH_COST = LIMITS.DecodeCostToServer
@@ -151,6 +156,7 @@ local outbox = Outbox.new()
 -- Batched unreliable messages.
 local batch = Batch.new(BATCH_BYTES, false)
 local flushing = false
+local packetBucket = Bucket.new(PACKET_RATE, PACKET_BURST, Link.Clock())
 local frameBytesLeft = FRAME_BYTES
 local listenerSlots = Dispatch.NewSlots(IN_FLIGHT_LISTENERS, Link.Clock)
 local listeners: { [number]: Dispatch.List } = {}
@@ -660,10 +666,19 @@ local function flush()
 	flushing = false
 end
 
+-- Flushes unless the packets it would send are over the server's budget. What is held back
+-- goes with a later frame, where the server would have dropped it.
+local function pacedFlush()
+	local packets = math.min(1, batch.Messages) + math.min(1, outbox.Messages)
+	if packets > 0 and Bucket.Take(packetBucket, packets, Link.Clock()) then
+		flush()
+	end
+end
+
 local function onHeartbeat()
 	frameBytesLeft = FRAME_BYTES
 	if not Protocol.ManualFlush then
-		flush()
+		pacedFlush()
 	end
 	-- The last message encoded, or one that failed to encode, may have left its instances.
 	Wire.ClearReferences()

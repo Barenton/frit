@@ -479,6 +479,7 @@ return table.freeze({
 	HasUnreliable = true,
 	ReferencesToServer = true,
 	ReferencesToClient = true,
+	PacketsPerSecond = 120,
 	PendingRequests = 80,
 	Limits = table.freeze({
 		UnreliablePacket = 960,

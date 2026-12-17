@@ -48,8 +48,10 @@ shared_instance = "ReplicatedStorage.Shared.network"
 | `requests.pending` | 64 | Calls a client can have waiting for a reply. From 1 to 65,535. |
 
 `limits` holds what both sides compile in, and changing one changes the
-[fingerprint](identity.md#fingerprint). `budgets` is the server's policy: only
-the server's modules hold it, and changing one leaves the fingerprint alone.
+[fingerprint](identity.md#fingerprint). `budgets` is the server's policy, and
+changing one leaves the fingerprint alone. Only the server's modules hold it,
+apart from `budgets.packets_per_second`, which also
+[paces the client's flush](runtime.md#batching-and-flushing).
 Both are described under [limits](runtime.md#limits). The queue sizes and the
 in-flight limits there are not configurable. `requests` is the client's
 policy for [requests](runtime.md#requests) and is not in the fingerprint
@@ -125,7 +127,7 @@ error is a terminal. A successful command prints nothing else.
 | `<shared>/Types/<Namespace>.luau` | The Luau types of one namespace's structs, enums, unions, maps, sets and aliases. Written only for a namespace that declares one. |
 | `<shared>/Codecs/<Namespace>.luau` | A reader and a writer for each of those types except aliases. Written only for a namespace that declares one. |
 | `<shared>/Messages/<Namespace>.luau` | An encoder and a decoder for each of the namespace's events and requests, and for each request's reply. Written only for a namespace that declares one. |
-| `<shared>/Protocol.luau` | The message table, the wire version, the fingerprint, the scope name, the flush mode and the compiled limits. |
+| `<shared>/Protocol.luau` | The message table, the wire version, the fingerprint, the scope name, the flush mode, the packet budget and the compiled limits. |
 | `<shared>/Runtime/*.luau` | The parts of the runtime both sides use. They are the same for every schema. |
 | `<server>/init.luau`, `<client>/init.luau` | The root module of each side: the lifecycle functions and one field per namespace. |
 | `<server>/Transport.luau`, `<client>/Transport.luau` | The side's [network instance](runtime.md#network-instances). |

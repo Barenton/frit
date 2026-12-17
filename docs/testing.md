@@ -67,7 +67,9 @@ these in its place.
 
 Time is the test's: a request's timeout, the client's startup deadline and
 the server's rates and budgets all read the clock that `Step` moves, so a
-test of a timeout takes no real time.
+test of a timeout takes no real time. A test that sends in more than a
+hundred frames has to move the clock too, or the client holds its messages
+back to stay inside the [packet budget](spec/runtime.md#batching-and-flushing).
 
 ## What it is not
 

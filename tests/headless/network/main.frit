@@ -49,3 +49,19 @@ event Daily {
     data: (day: u16),
     rate: 1/49s,
 }
+
+// Sent often, in frames of their own.
+event Aimed {
+    from: client,
+    data: (at: u16),
+}
+
+event Walked {
+    from: client,
+    data: (at: u16),
+}
+
+event Looked {
+    from: client,
+    data: (at: u16),
+}

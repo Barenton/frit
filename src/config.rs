@@ -25,8 +25,8 @@ impl Flush {
 }
 
 /// What the server lets a player send in a second, and what it decodes for all of them.
-/// This is the server's policy. The client never sees it, and it is not part of the
-/// fingerprint.
+/// This is the server's policy. The client only knows how many packets it may send, and none
+/// of it is part of the fingerprint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budgets {
     pub packets_per_second: u64,

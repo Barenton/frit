@@ -271,6 +271,10 @@ event Equip {
 }
 ```
 
+A `Fire` in every frame runs at the player's frame rate, which can be 144 or
+240 a second. Send at a fixed interval instead. Besides its own rate, such an
+event uses up what the player's other messages share.
+
 The default rate and what the server takes from one player in a second, in
 packets, bytes and messages, are set under `[budgets]` in `frit.toml`. The
 [configuration reference](spec/project.md#configuration) lists them.

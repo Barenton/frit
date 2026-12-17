@@ -170,6 +170,10 @@ fn settings(
         "ReferencesToClient = {},",
         references_from(Side::Server)
     ));
+    code.line(&format!(
+        "PacketsPerSecond = {},",
+        config.budgets.packets_per_second
+    ));
     code.line(&format!("PendingRequests = {},", config.pending_requests));
     code.table(
         "Limits = table.freeze({",

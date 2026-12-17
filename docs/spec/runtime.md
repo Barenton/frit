@@ -360,6 +360,18 @@ With manual flushing configured, nothing is sent until the game calls
 is queued without waiting for the frame. `Flush` does nothing unless the
 instance is `Ready`.
 
+The client's automatic flush keeps to the server's
+[packet budget](#limits), which one on every frame would pass at a high frame
+rate. It draws on a token bucket that refills at
+`budgets.packets_per_second` and holds one second's worth, half of what the
+server's does, or 2 if that is more. A flush takes one token for the batch of
+unreliable messages and one for the reliable queue, for whichever of the two
+has something to send. When there are too few, everything waits for a later
+frame. By default that lets a client flush on every frame up to 60 frames a
+second. A call to `Flush`, a batch that fills up and an unreliable event
+without `batch` send at once and do not draw on the bucket, but the server
+charges their packets like any other.
+
 A flush sends each recipient's queued messages in the order they were
 accepted, as one or more packets. A packet is closed and the next one started
 before it would exceed any of the three per-packet limits that the receiving

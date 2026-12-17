@@ -4,6 +4,13 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
+## Unreleased
+
+- A client with a high frame rate no longer loses reliable messages. It sent a
+  packet in every frame that had a message, so at 144 frames a second it could
+  pass the server's packet budget with traffic that is fine at 60. The client
+  now holds a flush back when it would go over.
+
 ## v0.2.0
 
 Fixes to `v0.1.0`. The generated modules change for every schema, so run
