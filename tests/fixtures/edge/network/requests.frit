@@ -56,3 +56,24 @@ request Slow {
     returns: bool,
     rate: 2/s,
 }
+
+// Named like the reply to `Find`.
+event FindReply {
+    from: server,
+    data: (id: u32),
+}
+
+enum Tone { Low, High }
+
+request Tuned {
+    from: client,
+    returns: (tone: Tone, other: Tone?),
+    rate: 10000/s,
+}
+
+// An empty table, which is a value where `Ping` has none.
+request Empty {
+    from: client,
+    returns: (),
+    rate: 10000/s,
+}

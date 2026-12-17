@@ -6,8 +6,13 @@ local shared = game:GetService("ReplicatedStorage")["Edge Shared"].network
 local CallsTypes = require(shared.Types.Calls)
 local messages = require(shared.Messages.Calls)
 local transport = require(script.Parent.Transport)
+local wire = require(shared.Runtime.Wire)
 
 export type AddHandler = (player: Player, a: number, b: number) -> number
+
+export type EmptyValue = {}
+
+export type EmptyHandler = (player: Player) -> EmptyValue
 
 export type FindHandler = (player: Player, id: number) -> CallsTypes.Sum?
 
@@ -30,52 +35,107 @@ export type SplitValue = {
 
 export type SplitHandler = (player: Player, text: string) -> SplitValue
 
+export type TunedValue = {
+	tone: CallsTypes.Tone,
+	other: CallsTypes.Tone?,
+}
+
+export type TunedHandler = (player: Player) -> TunedValue
+
 export type WaitHandler = (player: Player, seconds: number) -> number
+
+local SCRATCH = wire.Scratch
 
 local Calls = {
 	Add = {},
+	Empty = {},
 	Find = {},
+	FindReply = {},
 	Many = {},
 	Ping = {},
 	Slow = {},
 	Split = {},
+	Tuned = {},
 	Wait = {},
 }
 
 function Calls.Add.Handle(handler: AddHandler): () -> ()
-	return transport.Handle(41, handler, messages.EncodeAddReply)
+	return transport.Handle(41, handler, messages.WriteAddReply)
+end
+
+function Calls.Empty.Handle(handler: EmptyHandler): () -> ()
+	return transport.Handle(53, handler, messages.WriteEmptyReply)
 end
 
 function Calls.Find.Handle(handler: FindHandler): () -> ()
-	return transport.Handle(42, handler, messages.EncodeFindReply)
+	return transport.Handle(42, handler, messages.WriteFindReply)
+end
+
+function Calls.FindReply.Fire(player: Player, id: number): (boolean, transport.SendError?)
+	local reason: transport.SendError? = transport.Begin(player)
+	if reason then
+		return false, reason
+	end
+	local frameEnd = messages.EncodeFindReply(SCRATCH, 4, id)
+	return transport.Commit(54, frameEnd, 1)
+end
+
+function Calls.FindReply.FireAll(
+	id: number
+): (boolean, transport.MultiSendError?, transport.SendFailures?)
+	local reason: transport.SendError? = transport.StateError()
+	if reason then
+		return false, reason, nil
+	end
+	local frameEnd = messages.EncodeFindReply(SCRATCH, 4, id)
+	return transport.CommitAll(54, frameEnd, 1)
+end
+
+function Calls.FindReply.FireList(
+	players: transport.Recipients,
+	id: number
+): (boolean, transport.MultiSendError?, transport.SendFailures?)
+	local reason: transport.SendError? = transport.BeginList(players)
+	if reason then
+		return false, reason, nil
+	end
+	local frameEnd = messages.EncodeFindReply(SCRATCH, 4, id)
+	return transport.CommitList(54, frameEnd, 1)
 end
 
 function Calls.Many.Handle(handler: ManyHandler): () -> ()
-	return transport.Handle(43, handler, messages.EncodeManyReply)
+	return transport.Handle(43, handler, messages.WriteManyReply)
 end
 
 function Calls.Ping.Handle(handler: PingHandler): () -> ()
-	return transport.Handle(44, handler, messages.EncodePingReply)
+	return transport.Handle(44, handler, messages.WritePingReply)
 end
 
 function Calls.Slow.Handle(handler: SlowHandler): () -> ()
-	return transport.Handle(45, handler, messages.EncodeSlowReply)
+	return transport.Handle(45, handler, messages.WriteSlowReply)
 end
 
 function Calls.Split.Handle(handler: SplitHandler): () -> ()
-	return transport.Handle(46, handler, messages.EncodeSplitReply)
+	return transport.Handle(46, handler, messages.WriteSplitReply)
+end
+
+function Calls.Tuned.Handle(handler: TunedHandler): () -> ()
+	return transport.Handle(55, handler, messages.WriteTunedReply)
 end
 
 function Calls.Wait.Handle(handler: WaitHandler): () -> ()
-	return transport.Handle(47, handler, messages.EncodeWaitReply)
+	return transport.Handle(47, handler, messages.WriteWaitReply)
 end
 
 table.freeze(Calls.Add)
+table.freeze(Calls.Empty)
 table.freeze(Calls.Find)
+table.freeze(Calls.FindReply)
 table.freeze(Calls.Many)
 table.freeze(Calls.Ping)
 table.freeze(Calls.Slow)
 table.freeze(Calls.Split)
+table.freeze(Calls.Tuned)
 table.freeze(Calls.Wait)
 
 return table.freeze(Calls)

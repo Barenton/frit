@@ -6,11 +6,12 @@
 //! bytes they have passed without yet adding them to `offset`, so that a run of fixed-size
 //! fields costs one addition.
 
+mod fields;
 mod map;
 mod read;
 mod write;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::luau::{self, Code, Names};
 use crate::layout::Layout;
@@ -28,6 +29,8 @@ pub struct Refs<'a> {
     /// Whether anything written so far calls into the wire module. A function that only
     /// passes values to other codecs, or has none to pass, does not.
     pub uses_wire: bool,
+    /// The locals for types modules whose usual name something else in the module has.
+    types_locals: BTreeMap<String, String>,
 }
 
 impl<'a> Refs<'a> {
@@ -38,10 +41,31 @@ impl<'a> Refs<'a> {
             type_imports: BTreeSet::new(),
             codec_imports: BTreeSet::new(),
             uses_wire: false,
+            types_locals: BTreeMap::new(),
         }
     }
 
-    /// The local a module binds a namespace's types module to.
+    /// Picks the local of every types module around the names already taken.
+    pub fn name_types_locals(&mut self, names: &mut Names) {
+        for namespace in self.schema.namespaces() {
+            let usual = Refs::types_local(namespace);
+            let local = names.fresh(&usual);
+            if local != usual {
+                self.types_locals.insert(namespace.to_owned(), local);
+            }
+        }
+    }
+
+    /// The local this module binds a namespace's types module to.
+    pub fn types_name(&self, namespace: &str) -> String {
+        match self.types_locals.get(namespace) {
+            Some(local) => local.clone(),
+            None => Refs::types_local(namespace),
+        }
+    }
+
+    /// The local a module binds a namespace's types module to, unless it has that name for
+    /// something else.
     pub fn types_local(namespace: &str) -> String {
         format!("{namespace}Types")
     }
@@ -55,7 +79,7 @@ impl<'a> Refs<'a> {
         let schema = self.schema;
         let def = schema.type_def(id);
         self.type_imports.insert(&def.namespace);
-        format!("{}.{}", Refs::types_local(&def.namespace), def.name)
+        format!("{}.{}", self.types_name(&def.namespace), def.name)
     }
 
     pub fn type_text(&mut self, ty: &Type) -> String {
@@ -199,9 +223,9 @@ impl<'a, 'r> Body<'a, 'r> {
     }
 
     fn plus(&self, extra: u64) -> String {
-        match self.pending + extra {
+        match self.pending.saturating_add(extra) {
             0 => self.offset.clone(),
-            bytes => format!("{} + {bytes}", self.offset),
+            bytes => format!("{} + {}", self.offset, luau::count(bytes)),
         }
     }
 
@@ -276,8 +300,8 @@ impl<'a, 'r> Body<'a, 'r> {
 fn beyond_minimum(count: &str, min: u32, element_cost: u64) -> String {
     match (min, element_cost) {
         (0, 1) => count.to_owned(),
-        (0, cost) => format!("{count} * {cost}"),
+        (0, cost) => format!("{count} * {}", luau::count(cost)),
         (min, 1) => format!("{count} - {min}"),
-        (min, cost) => format!("({count} - {min}) * {cost}"),
+        (min, cost) => format!("({count} - {min}) * {}", luau::count(cost)),
     }
 }

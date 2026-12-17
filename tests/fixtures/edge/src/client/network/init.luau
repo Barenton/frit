@@ -19,6 +19,7 @@ return table.freeze({
 	AVeryLongNamespaceNameForFormatting = require(script.AVeryLongNamespaceNameForFormatting),
 	Batched = require(script.Batched),
 	Calls = require(script.Calls),
+	CallsTypes = require(script.CallsTypes),
 	Edge = require(script.Edge),
 	OneWay = require(script.OneWay),
 	Relay = require(script.Relay),

@@ -1,0 +1,20 @@
+// A namespace named like the local that holds the types of `Calls`, and arguments named like
+// parameters the generated code does not use.
+import "./requests.frit"
+
+namespace CallsTypes
+
+event Total {
+    from: client,
+    data: (sum: Calls.Sum),
+}
+
+event TotalBack {
+    from: server,
+    data: (sum: Calls.Sum),
+}
+
+event Unused {
+    from: client,
+    data: (_b: u8, _limit: u8),
+}

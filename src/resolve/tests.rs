@@ -790,6 +790,17 @@ fn instance_references() {
         )),
         [Code::ClassNameTaken]
     );
+    for declarations in [
+        "type Part = u16\nstruct S { a: Instance<Part>? }",
+        "struct Part { a: u8 }\ntype Seat = Instance<Part>?",
+        "type Part = u16\ntype Seat = Instance<Part>?",
+    ] {
+        assert_eq!(
+            codes(&with_event(declarations)),
+            [Code::ClassNameTaken],
+            "{declarations}"
+        );
+    }
 
     let unreliable = |data: &str| {
         codes(&format!(
@@ -886,4 +897,66 @@ fn maps_count_as_a_level_of_nesting() {
     };
     assert_eq!(nested(31), []);
     assert_eq!(nested(32), [Code::NestingTooDeep]);
+}
+
+#[test]
+fn what_a_request_returns_has_the_limits_of_an_argument() {
+    let deep = |levels: usize, returns: &str| {
+        let mut text = String::from("namespace A\nstruct S1 { a: u8 }\n");
+        for level in 2..=levels {
+            text.push_str(&format!("struct S{level} {{ a: S{} }}\n", level - 1));
+        }
+        let returns = returns.replace('T', &format!("S{levels}"));
+        text.push_str(&format!(
+            "request Get {{ from: client, returns: {returns} }}\n"
+        ));
+        codes(&text)
+    };
+    for returns in ["T?", "(a: T?)"] {
+        assert_eq!(deep(31, returns), [], "{returns}");
+        assert_eq!(deep(32, returns), [Code::NestingTooDeep], "{returns}");
+    }
+
+    let wide = |count: usize| {
+        let fields: Vec<String> = (0..count).map(|index| format!("f{index}: u8")).collect();
+        codes(&format!(
+            "namespace A\nrequest Get {{ from: client, returns: ({}) }}\n",
+            fields.join(", ")
+        ))
+    };
+    assert_eq!(wide(128), []);
+    assert_eq!(wide(129), [Code::TooManyFields]);
+
+    let spread = |others: usize, returns: &str| {
+        let mut main = String::new();
+        let mut files = Vec::new();
+        let mut requests = String::new();
+        for index in 0..others {
+            main.push_str(&format!("import \"./n{index}.frit\"\n"));
+            files.push((
+                format!("n{index}.frit"),
+                format!("namespace N{index}\nstruct T {{ a: u8 }}\n"),
+            ));
+            let returns = returns.replace('T', &format!("N{index}.T"));
+            requests.push_str(&format!(
+                "request R{index} {{ from: client, returns: {returns} }}\n"
+            ));
+        }
+        files.insert(
+            0,
+            (
+                "main.frit".to_owned(),
+                format!("{main}namespace A\n{requests}"),
+            ),
+        );
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        codes_of_files(&files)
+    };
+    for returns in ["T", "(a: T[2])"] {
+        assert_eq!(spread(96, returns), [], "{returns}");
+        assert_eq!(spread(97, returns), [Code::TooManyNamespaces], "{returns}");
+    }
 }

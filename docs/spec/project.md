@@ -164,7 +164,7 @@ directories:
 | --- | --- |
 | `<shared>/Messages/<Namespace>/Part<k>.luau` | The encoders and decoders of the messages in part `k`. |
 | `<server>/<Namespace>/Part<k>.luau`, `<client>/<Namespace>/Part<k>.luau` | The events of part `k` for that side. |
-| `<server>/<Namespace>/init.luau`, `<client>/<Namespace>/init.luau` | The namespace's public module: one line for each event. |
+| `<server>/<Namespace>/init.luau`, `<client>/<Namespace>/init.luau` | The namespace's public module: one line for each event, and the types of its requests. |
 
 Parts are numbered by ID block, so a namespace's parts need not start at 0 or
 be consecutive.

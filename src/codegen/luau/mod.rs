@@ -5,7 +5,7 @@ mod names;
 #[cfg(test)]
 mod tests;
 
-pub use names::{string, Names};
+pub use names::{count, string, Names};
 
 /// The column StyLua wraps at.
 pub const LINE_WIDTH: usize = 100;
@@ -318,9 +318,13 @@ impl Code {
     }
 
     /// A table constructor with one entry per line, which is how StyLua leaves a table that
-    /// is already written that way. `open` ends with `{` and `close` starts with `}`. A
+    /// is already written that way, or `{}` without any. `open` ends with `{` and `close` starts with `}`. A
     /// declaration too long for its line has the whole table moved down.
     pub fn table(&mut self, open: &str, entries: &[String], close: &str) {
+        if entries.is_empty() {
+            self.line(&format!("{open}{close}"));
+            return;
+        }
         let hung = open.strip_suffix(" = {").filter(|_| !self.fits(open));
         if let Some(left) = hung {
             self.line(&format!("{left} ="));

@@ -209,6 +209,31 @@ Memory.Settle()
 expect(nothing[1].Ok, true, "a call that returns nil")
 expect(nothing[1].Value, nil, "its value")
 
+-- A message named like the reply.
+local announced = 0
+Client.Shop.FindReply.On(function(id: number)
+	announced = id
+end)
+expect(Server.Shop.FindReply.Fire(player, 77), true, "Fire FindReply")
+Memory.Settle()
+expect(announced, 77, "the event named like a reply")
+
+-- A tuple has to be a plain table, whatever its fields allow.
+local grades: any = { highest = "Rare" }
+local stopGrading = Server.Shop.Grades.Handle(function()
+	return grades
+end)
+local graded = Memory.Spawn(Client.Shop.Grades.CallAsync)
+Memory.Settle()
+expect(graded[1].Value.highest, "Rare", "a field of the tuple")
+expect(graded[1].Value.lowest, nil, "one left out")
+grades = setmetatable({}, { __index = probe })
+local refused = Memory.Spawn(Client.Shop.Grades.CallAsync)
+Memory.Settle()
+expect(refused[1].Error, "HandlerError", "a tuple with a metatable")
+expect(probed, 0, "reads through it")
+stopGrading()
+
 -- An error after a call returns is the test's, and reaches it from the frame. The calls
 -- beside it finish, and each once.
 local returned = 0

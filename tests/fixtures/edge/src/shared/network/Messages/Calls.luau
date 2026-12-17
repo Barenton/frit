@@ -34,7 +34,7 @@ function Messages.DecodeAdd(
 	return offset + 8, call, a, b2
 end
 
-function Messages.EncodeAddReply(b: buffer, offset: number, value: number): number
+function Messages.WriteAddReply(b: buffer, offset: number, value: number): number
 	if type(value) ~= "number" or value % 1 ~= 0 or value < -2147483648 or value > 2147483647 then
 		wire.Invalid(
 			"the reply to Calls.Add",
@@ -46,7 +46,7 @@ function Messages.EncodeAddReply(b: buffer, offset: number, value: number): numb
 	return offset + 4
 end
 
-function Messages.DecodeAddReply(
+function Messages.ReadAddReply(
 	b: buffer,
 	offset: number,
 	limit: number
@@ -68,6 +68,47 @@ function Messages.DecodeAddReply(
 	return offset + 4, call, 0, value
 end
 
+function Messages.EncodeEmpty(b: buffer, offset: number, call: number): number
+	if type(call) ~= "number" or call % 1 ~= 0 or call < 0 or call > 4294967295 then
+		wire.Invalid("Calls.Empty call", "a whole number from 0 to 4294967295", call)
+	end
+	buffer.writeu32(b, offset, call)
+	return offset + 4
+end
+
+function Messages.DecodeEmpty(b: buffer, offset: number, _limit: number): (number, number)
+	local call = buffer.readu32(b, offset)
+	return offset + 4, call
+end
+
+type EmptyValue = {}
+
+function Messages.WriteEmptyReply(_b: buffer, offset: number, value: EmptyValue): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("the reply to Calls.Empty", "a table without a metatable", value)
+	end
+	return offset
+end
+
+function Messages.ReadEmptyReply(
+	b: buffer,
+	offset: number,
+	_limit: number
+): (number, number, number, EmptyValue?)
+	local call = buffer.readu32(b, offset)
+	local status = buffer.readu8(b, offset + 4)
+	offset += 5
+	if status ~= 0 then
+		if status > 4 then
+			wire.Fail()
+		end
+		return offset, call, status, nil
+	end
+	wire.Charge(1)
+	local value: EmptyValue = {}
+	return offset, call, 0, value
+end
+
 function Messages.EncodeFind(b: buffer, offset: number, call: number, id: number): number
 	if type(call) ~= "number" or call % 1 ~= 0 or call < 0 or call > 4294967295 then
 		wire.Invalid("Calls.Find call", "a whole number from 0 to 4294967295", call)
@@ -86,7 +127,7 @@ function Messages.DecodeFind(b: buffer, offset: number, _limit: number): (number
 	return offset + 8, call, id
 end
 
-function Messages.EncodeFindReply(b: buffer, offset: number, value: CallsTypes.Sum?): number
+function Messages.WriteFindReply(b: buffer, offset: number, value: CallsTypes.Sum?): number
 	if value == nil then
 		buffer.writeu8(b, offset, 0)
 		offset += 1
@@ -98,7 +139,7 @@ function Messages.EncodeFindReply(b: buffer, offset: number, value: CallsTypes.S
 	return offset
 end
 
-function Messages.DecodeFindReply(
+function Messages.ReadFindReply(
 	b: buffer,
 	offset: number,
 	limit: number
@@ -128,6 +169,19 @@ function Messages.DecodeFindReply(
 		wire.Fail()
 	end
 	return offset, call, 0, value
+end
+
+function Messages.EncodeFindReply(b: buffer, offset: number, id: number): number
+	if type(id) ~= "number" or id % 1 ~= 0 or id < 0 or id > 4294967295 then
+		wire.Invalid("Calls.FindReply id", "a whole number from 0 to 4294967295", id)
+	end
+	buffer.writeu32(b, offset, id)
+	return offset + 4
+end
+
+function Messages.DecodeFindReply(b: buffer, offset: number, _limit: number): (number, number)
+	local id = buffer.readu32(b, offset)
+	return offset + 4, id
 end
 
 function Messages.EncodeMany(
@@ -175,7 +229,7 @@ function Messages.DecodeMany(
 	return offset + 8, call2, call, a, b2, c
 end
 
-function Messages.EncodeManyReply(b: buffer, offset: number, value: { number }): number
+function Messages.WriteManyReply(b: buffer, offset: number, value: { number }): number
 	local count =
 		wire.ArrayLength("the reply to Calls.Many", value, 0, 8, "an array of 0 to 8 elements")
 	buffer.writeu8(b, offset, count)
@@ -192,7 +246,7 @@ function Messages.EncodeManyReply(b: buffer, offset: number, value: { number }):
 	return offset
 end
 
-function Messages.DecodeManyReply(
+function Messages.ReadManyReply(
 	b: buffer,
 	offset: number,
 	limit: number
@@ -238,15 +292,11 @@ function Messages.DecodePing(b: buffer, offset: number, _limit: number): (number
 	return offset + 4, call
 end
 
-function Messages.EncodePingReply(_b: buffer, offset: number): number
+function Messages.WritePingReply(_b: buffer, offset: number): number
 	return offset
 end
 
-function Messages.DecodePingReply(
-	b: buffer,
-	offset: number,
-	_limit: number
-): (number, number, number)
+function Messages.ReadPingReply(b: buffer, offset: number, _limit: number): (number, number, number)
 	local call = buffer.readu32(b, offset)
 	local status = buffer.readu8(b, offset + 4)
 	offset += 5
@@ -269,7 +319,7 @@ function Messages.DecodeSlow(b: buffer, offset: number, _limit: number): (number
 	return offset + 4, call
 end
 
-function Messages.EncodeSlowReply(b: buffer, offset: number, value: boolean): number
+function Messages.WriteSlowReply(b: buffer, offset: number, value: boolean): number
 	if type(value) ~= "boolean" then
 		wire.Invalid("the reply to Calls.Slow", "a boolean", value)
 	end
@@ -277,7 +327,7 @@ function Messages.EncodeSlowReply(b: buffer, offset: number, value: boolean): nu
 	return offset + 1
 end
 
-function Messages.DecodeSlowReply(
+function Messages.ReadSlowReply(
 	b: buffer,
 	offset: number,
 	limit: number
@@ -338,9 +388,11 @@ type SplitValue = {
 	tail: string?,
 }
 
-function Messages.EncodeSplitReply(b: buffer, offset: number, value: SplitValue): number
+function Messages.WriteSplitReply(b: buffer, offset: number, value: SplitValue): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("the reply to Calls.Split", "a table without a metatable", value)
+	end
 	local head = value.head
-	local tail = value.tail
 	if type(head) ~= "string" or #head > 32 or utf8.len(head) == nil then
 		wire.Invalid("the reply to Calls.Split, head", "UTF-8 text of at most 32 bytes", head)
 	end
@@ -349,6 +401,7 @@ function Messages.EncodeSplitReply(b: buffer, offset: number, value: SplitValue)
 	offset += 1
 	buffer.writestring(b, offset, head)
 	offset += length
+	local tail: string? = value.tail
 	if tail == nil then
 		buffer.writeu8(b, offset, 0)
 		offset += 1
@@ -367,7 +420,7 @@ function Messages.EncodeSplitReply(b: buffer, offset: number, value: SplitValue)
 	return offset
 end
 
-function Messages.DecodeSplitReply(
+function Messages.ReadSplitReply(
 	b: buffer,
 	offset: number,
 	limit: number
@@ -425,6 +478,80 @@ function Messages.DecodeSplitReply(
 	return offset, call, 0, value
 end
 
+function Messages.EncodeTuned(b: buffer, offset: number, call: number): number
+	if type(call) ~= "number" or call % 1 ~= 0 or call < 0 or call > 4294967295 then
+		wire.Invalid("Calls.Tuned call", "a whole number from 0 to 4294967295", call)
+	end
+	buffer.writeu32(b, offset, call)
+	return offset + 4
+end
+
+function Messages.DecodeTuned(b: buffer, offset: number, _limit: number): (number, number)
+	local call = buffer.readu32(b, offset)
+	return offset + 4, call
+end
+
+type TunedValue = {
+	tone: CallsTypes.Tone,
+	other: CallsTypes.Tone?,
+}
+
+function Messages.WriteTunedReply(b: buffer, offset: number, value: TunedValue): number
+	if type(value) ~= "table" or getmetatable(value :: any) ~= nil then
+		wire.Invalid("the reply to Calls.Tuned", "a table without a metatable", value)
+	end
+	local tone: CallsTypes.Tone = value.tone
+	offset = CallsCodec.WriteTone(b, offset, tone)
+	local other: CallsTypes.Tone? = value.other
+	if other == nil then
+		buffer.writeu8(b, offset, 0)
+		offset += 1
+	else
+		buffer.writeu8(b, offset, 1)
+		wire.Charge(1)
+		offset = CallsCodec.WriteTone(b, offset + 1, other)
+	end
+	return offset
+end
+
+function Messages.ReadTunedReply(
+	b: buffer,
+	offset: number,
+	limit: number
+): (number, number, number, TunedValue?)
+	local call = buffer.readu32(b, offset)
+	local status = buffer.readu8(b, offset + 4)
+	offset += 5
+	if status ~= 0 then
+		if status > 4 then
+			wire.Fail()
+		end
+		return offset, call, status, nil
+	end
+	wire.Charge(3)
+	local tone: CallsTypes.Tone
+	tone, offset = CallsCodec.ReadTone(b, offset, limit)
+	if offset + 1 > limit then
+		wire.Fail()
+	end
+	local tag = buffer.readu8(b, offset)
+	offset += 1
+	local other: CallsTypes.Tone?
+	if tag == 1 then
+		wire.Charge(1)
+		local present: CallsTypes.Tone
+		present, offset = CallsCodec.ReadTone(b, offset, limit)
+		other = present
+	elseif tag ~= 0 then
+		wire.Fail()
+	end
+	local value: TunedValue = {
+		tone = tone,
+		other = other,
+	}
+	return offset, call, 0, value
+end
+
 function Messages.EncodeWait(b: buffer, offset: number, call: number, seconds: number): number
 	if type(call) ~= "number" or call % 1 ~= 0 or call < 0 or call > 4294967295 then
 		wire.Invalid("Calls.Wait call", "a whole number from 0 to 4294967295", call)
@@ -450,7 +577,7 @@ function Messages.DecodeWait(b: buffer, offset: number, _limit: number): (number
 	return offset + 8, call, seconds
 end
 
-function Messages.EncodeWaitReply(b: buffer, offset: number, value: number): number
+function Messages.WriteWaitReply(b: buffer, offset: number, value: number): number
 	if type(value) ~= "number" or value % 1 ~= 0 or value < 0 or value > 255 then
 		wire.Invalid("the reply to Calls.Wait", "a whole number from 0 to 255", value)
 	end
@@ -458,7 +585,7 @@ function Messages.EncodeWaitReply(b: buffer, offset: number, value: number): num
 	return offset + 1
 end
 
-function Messages.DecodeWaitReply(
+function Messages.ReadWaitReply(
 	b: buffer,
 	offset: number,
 	limit: number

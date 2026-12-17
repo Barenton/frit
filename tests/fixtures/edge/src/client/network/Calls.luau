@@ -10,6 +10,10 @@ local wire = require(shared.Runtime.Wire)
 
 export type AddResult = transport.Result<number>
 
+export type EmptyValue = {}
+
+export type EmptyResult = transport.Result<EmptyValue>
+
 export type FindResult = transport.Result<CallsTypes.Sum?>
 
 export type ManyResult = transport.Result<{ number }>
@@ -23,17 +27,27 @@ export type SplitValue = {
 
 export type SplitResult = transport.Result<SplitValue>
 
+export type TunedValue = {
+	tone: CallsTypes.Tone,
+	other: CallsTypes.Tone?,
+}
+
+export type TunedResult = transport.Result<TunedValue>
+
 export type WaitResult = transport.Result<number>
 
 local SCRATCH = wire.Scratch
 
 local Calls = {
 	Add = {},
+	Empty = {},
 	Find = {},
+	FindReply = {},
 	Many = {},
 	Ping = {},
 	Slow = {},
 	Split = {},
+	Tuned = {},
 	Wait = {},
 }
 
@@ -46,6 +60,15 @@ function Calls.Add.CallAsync(a: number, b: number): AddResult
 	return transport.CallAsync(41, call2, frameEnd, 3, 5)
 end
 
+function Calls.Empty.CallAsync(): EmptyResult
+	local call2, failure = transport.BeginCall()
+	if not call2 then
+		return failure :: any
+	end
+	local frameEnd = messages.EncodeEmpty(SCRATCH, 4, call2)
+	return transport.CallAsync(53, call2, frameEnd, 1, 5)
+end
+
 function Calls.Find.CallAsync(id: number): FindResult
 	local call2, failure = transport.BeginCall()
 	if not call2 then
@@ -53,6 +76,10 @@ function Calls.Find.CallAsync(id: number): FindResult
 	end
 	local frameEnd = messages.EncodeFind(SCRATCH, 4, call2, id)
 	return transport.CallAsync(42, call2, frameEnd, 2, 5)
+end
+
+function Calls.FindReply.On(listener: (id: number) -> ()): () -> ()
+	return transport.On(54, listener)
 end
 
 function Calls.Many.CallAsync(call: number, a: number, b: number, c: number): ManyResult
@@ -91,6 +118,15 @@ function Calls.Split.CallAsync(text: string): SplitResult
 	return transport.CallAsync(46, call2, frameEnd, 2, 0.25)
 end
 
+function Calls.Tuned.CallAsync(): TunedResult
+	local call2, failure = transport.BeginCall()
+	if not call2 then
+		return failure :: any
+	end
+	local frameEnd = messages.EncodeTuned(SCRATCH, 4, call2)
+	return transport.CallAsync(55, call2, frameEnd, 1, 5)
+end
+
 function Calls.Wait.CallAsync(seconds: number): WaitResult
 	local call2, failure = transport.BeginCall()
 	if not call2 then
@@ -101,11 +137,14 @@ function Calls.Wait.CallAsync(seconds: number): WaitResult
 end
 
 table.freeze(Calls.Add)
+table.freeze(Calls.Empty)
 table.freeze(Calls.Find)
+table.freeze(Calls.FindReply)
 table.freeze(Calls.Many)
 table.freeze(Calls.Ping)
 table.freeze(Calls.Slow)
 table.freeze(Calls.Split)
+table.freeze(Calls.Tuned)
 table.freeze(Calls.Wait)
 
 return table.freeze(Calls)

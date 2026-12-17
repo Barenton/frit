@@ -114,6 +114,21 @@ awk '/^```text$/ { inside = 1; next } /^```$/ { inside = 0 } inside' docs/recipe
 (cd "$recipes" && "$frit" build)
 check "$recipes" src
 
+# A schema past the 512 messages one part of the index holds, whose messages all go one
+# way: the routes of the side that sends have no parts to join.
+for sender in client server; do
+	oneway="$(pwd)/target/oneway-$sender"
+	rm -rf "$oneway"
+	mkdir -p "$oneway/network"
+	cp "$quickstart/default.project.json" "$quickstart/frit.toml" "$oneway"
+	awk -v sender="$sender" 'BEGIN {
+		print "namespace Game"
+		for (i = 1; i <= 513; i++) print "event E" i " { from: " sender " }"
+	}' >"$oneway/network/main.frit"
+	(cd "$oneway" && "$frit" build)
+	check "$oneway" src
+done
+
 # The test build has no instance tree: its modules require each other by path.
 headless="$(pwd)/target/headless"
 rm -rf "$headless"

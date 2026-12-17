@@ -151,7 +151,7 @@ impl Body<'_, '_> {
                 self.code.middle("else");
                 self.code.call("", "buffer.writeu8", &[&b, &at, "1"]);
                 self.pending = before + 1;
-                self.charge(&self.layout.of(inner).min_cost.to_string());
+                self.charge(&luau::count(self.layout.of(inner).min_cost));
                 self.write(inner, value, what);
                 self.settle();
                 self.code.close("end");

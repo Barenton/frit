@@ -112,7 +112,7 @@ pub fn generate(input: &Input) -> Vec<OutputFile> {
                 add(
                     &fs::join(directory, namespace),
                     "init",
-                    api::index_module(schema, &parts),
+                    api::index_module(schema, &parts, side, &shared),
                 );
             }
         }

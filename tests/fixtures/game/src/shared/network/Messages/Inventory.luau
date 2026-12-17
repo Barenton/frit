@@ -69,7 +69,7 @@ function Messages.DecodeGetItems(b: buffer, offset: number, _limit: number): (nu
 	return offset + 4, call
 end
 
-function Messages.EncodeGetItemsReply(
+function Messages.WriteGetItemsReply(
 	b: buffer,
 	offset: number,
 	value: { InventoryTypes.Item }
@@ -91,7 +91,7 @@ function Messages.EncodeGetItemsReply(
 	return offset
 end
 
-function Messages.DecodeGetItemsReply(
+function Messages.ReadGetItemsReply(
 	b: buffer,
 	offset: number,
 	limit: number

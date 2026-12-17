@@ -6,4 +6,6 @@ export type Sum = {
 	count: number,
 }
 
+export type Tone = "Low" | "High"
+
 return table.freeze({})

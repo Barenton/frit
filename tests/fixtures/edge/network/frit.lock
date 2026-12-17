@@ -1,6 +1,6 @@
 # Written by frit. Commit this file.
 version = 1
-next = 53
+next = 59
 
 [messages]
 16 = "AVeryLongNamespaceNameForFormatting.AnEventWithAVeryLongNameIndeed"
@@ -40,5 +40,11 @@ next = 53
 50 = "Edge.Holder"
 51 = "Edge.Pointed"
 52 = "Edge.PointedBack"
+53 = "Calls.Empty"
+54 = "Calls.FindReply"
+55 = "Calls.Tuned"
+56 = "CallsTypes.Total"
+57 = "CallsTypes.TotalBack"
+58 = "CallsTypes.Unused"
 
 [retired]

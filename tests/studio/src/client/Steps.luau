@@ -13,6 +13,7 @@ local DomainsNetwork = require(playerScripts.DomainsClient.network)
 local EdgeNetwork = require(playerScripts.EdgeClient.network)
 local GameNetwork = require(playerScripts.Client.network)
 local Samples = require(Tests.Samples)
+local ScaleModule = require(playerScripts.ScaleClient.network.Scale)
 local ScaleNetwork = require(playerScripts.ScaleClient.network)
 
 type Packed = { [number]: any, n: number }
@@ -104,6 +105,7 @@ function steps.listen()
 	ScaleNetwork.Scale.Down000.On(record("Down000"))
 	ScaleNetwork.Scale.Down499.On(record("Down499"))
 	ScaleNetwork.Scale.DownWide.On(record("DownWide"))
+	ScaleNetwork.Scale.FetchReply.On(record("FetchReply"))
 end
 
 -- Records what the event at this path receives, under the given name.
@@ -379,6 +381,17 @@ function steps.checkBig(seed: number): number
 		end
 	end
 	return #received.BigBack
+end
+
+function steps.fetch(id: number): ScaleModule.FetchResult
+	return ScaleNetwork.Scale.Fetch.CallAsync(id)
+end
+
+-- Compared here, because a CFrame loses precision in the remote that returns a step's
+-- result.
+function steps.checkFetchWide()
+	local result = ScaleNetwork.Scale.FetchWide.CallAsync()
+	Check.Same(result, { Ok = true, Value = Samples.Wide() }, "a tuple of 128 fields")
 end
 
 function steps.fireWide(): (boolean, string?)

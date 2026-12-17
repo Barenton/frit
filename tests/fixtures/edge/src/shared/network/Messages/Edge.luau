@@ -130,7 +130,7 @@ function Messages.DecodeHolder(
 	return offset, call, part
 end
 
-function Messages.EncodeHolderReply(b: buffer, offset: number, value: Player?): number
+function Messages.WriteHolderReply(b: buffer, offset: number, value: Player?): number
 	if value == nil then
 		buffer.writeu8(b, offset, 0)
 		offset += 1
@@ -143,7 +143,7 @@ function Messages.EncodeHolderReply(b: buffer, offset: number, value: Player?): 
 	return offset
 end
 
-function Messages.DecodeHolderReply(
+function Messages.ReadHolderReply(
 	b: buffer,
 	offset: number,
 	limit: number

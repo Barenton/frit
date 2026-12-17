@@ -139,7 +139,7 @@ fn the_scale_fixture_builds_the_same_twice_and_in_parts() {
     let second = build_from_scratch("scale", "b");
     assert_same_files(&first, &second);
 
-    // 1,002 messages with IDs from 16 fill 16 blocks of 64.
+    // 1,005 messages with IDs from 16 fill 16 blocks of 64.
     let has = |path: &str| first.iter().any(|(other, _)| other == path);
     for directory in [
         "src/shared/network/Messages/Scale",
@@ -159,7 +159,7 @@ fn the_scale_fixture_builds_the_same_twice_and_in_parts() {
     assert!(has("src/client/network/Scale/init.luau"));
     assert!(!has("src/shared/network/Messages/Scale/init.luau"));
 
-    // 1,004 messages are past the 512 that one part of the index holds.
+    // 1,007 messages are past the 512 that one part of the index holds.
     for directory in [
         "src/shared/network/Protocol",
         "src/server/network/Routes",
@@ -170,9 +170,20 @@ fn the_scale_fixture_builds_the_same_twice_and_in_parts() {
         assert!(!has(&format!("{directory}.luau")), "{directory}");
     }
     assert!(has("src/shared/network/Protocol/Part1.luau"));
-    // No block past the first holds a message for the client.
     assert!(has("src/server/network/Routes/Part1.luau"));
-    assert!(!has("src/client/network/Routes/Part1.luau"));
+    assert!(has("src/client/network/Routes/Part1.luau"));
+
+    // The parts of a namespace do not show: its module has the types of its requests too.
+    let text = |path: &str| {
+        let (_, contents) = first.iter().find(|(other, _)| other == path).unwrap();
+        String::from_utf8(contents.clone()).unwrap()
+    };
+    let server = text("src/server/network/Scale/init.luau");
+    assert!(server.contains("export type FetchValue = {"));
+    assert!(server.contains("export type FetchHandler = ("));
+    let client = text("src/client/network/Scale/init.luau");
+    assert!(client.contains("export type FetchValue = {"));
+    assert!(client.contains("export type FetchResult = "));
 
     // Studio refuses a script of 200,000 characters or more.
     for (path, contents) in &first {

@@ -15,13 +15,27 @@ use crate::model::{Message, Returns, Schema};
 /// failed, a request over its rate and a server with no room to run the handler.
 pub const REPLY_STATUSES: u64 = 4;
 
-/// A parameter's name, marked as unused when the body does not refer to it.
+/// What a parameter is called when the body does not refer to it.
+fn unused(name: &str) -> String {
+    format!("_{name}")
+}
+
 fn parameter(name: &str, used: bool) -> String {
     if used {
         name.to_owned()
     } else {
-        format!("_{name}")
+        unused(name)
     }
+}
+
+/// The functions of a request's reply. A message's own start with `Encode` and `Decode`, so
+/// no message can be named to take one of these.
+pub fn reply_encoder(message: &Message) -> String {
+    format!("Write{}Reply", message.name)
+}
+
+pub fn reply_decoder(message: &Message) -> String {
+    format!("Read{}Reply", message.name)
 }
 
 /// The codec of a request's reply. The encoder writes the value alone, because the
@@ -44,6 +58,7 @@ fn reply_codec<'a>(
 
     let mut names = module_names.clone();
     let b = names.fresh("b");
+    names.reserve(&unused(&b));
     let offset = names.fresh("offset");
     let value = names.fresh("value");
     let mut parameters = vec![String::new(), format!("{offset}: number")];
@@ -56,20 +71,8 @@ fn reply_codec<'a>(
         Returns::Nothing => {}
         Returns::Value(ty) => body.write(ty, &value, &what),
         Returns::Record(fields) => {
-            // Each field is checked under a name of its own, which keeps the checks as
-            // wide as an argument's.
-            let locals: Vec<String> = fields
-                .iter()
-                .map(|field| {
-                    let local = body.names.fresh(&field.name);
-                    body.code
-                        .line(&format!("local {local} = {value}.{}", field.name));
-                    local
-                })
-                .collect();
-            for (field, local) in fields.iter().zip(&locals) {
-                body.write(&field.ty, local, &format!("{what}, {}", field.name));
-            }
+            body.check_table(&value, &what);
+            body.write_fields(fields, &value, &format!("{what}, "));
         }
     }
     let end = body.at();
@@ -77,7 +80,7 @@ fn reply_codec<'a>(
     inner.line(&format!("return {end}"));
     parameters[0] = format!("{}: buffer", parameter(&b, uses_buffer));
     code.function(
-        &format!("function {table}.Encode{}Reply", message.name),
+        &format!("function {table}.{}", reply_encoder(message)),
         &parameters,
         "number",
     );
@@ -87,8 +90,10 @@ fn reply_codec<'a>(
 
     let mut names = module_names.clone();
     let b = names.fresh("b");
+    names.reserve(&unused(&b));
     let offset = names.fresh("offset");
     let limit = names.fresh("limit");
+    names.reserve(&unused(&limit));
     let call = names.fresh("call");
     let status = names.fresh("status");
     let mut returned = vec![
@@ -133,13 +138,7 @@ fn reply_codec<'a>(
         Returns::Nothing => None,
         Returns::Value(ty) => Some(body.read(ty, "value", layout.of(ty).min_size)),
         Returns::Record(fields) => {
-            let mut rest = layout.fields(fields).min_size;
-            let mut entries = Vec::new();
-            for field in fields {
-                let local = body.read(&field.ty, &field.name, rest);
-                rest -= layout.of(&field.ty).min_size;
-                entries.push(format!("{} = {local}", field.name));
-            }
+            let entries = body.read_fields(fields);
             let record = body.names.fresh("value");
             let annotation = value_type.clone().unwrap_or_default();
             body.code
@@ -154,7 +153,7 @@ fn reply_codec<'a>(
         None => inner.returns(&[end, call.clone(), status.clone()]),
     }
     code.function(
-        &format!("function {table}.Decode{}Reply", message.name),
+        &format!("function {table}.{}", reply_decoder(message)),
         &[
             format!("{b}: buffer"),
             format!("{offset}: number"),
@@ -190,6 +189,7 @@ pub fn module(schema: &Schema, layout: &Layout, slice: &Slice) -> String {
 
         let mut names = module_names.clone();
         let b = names.fresh("b");
+        names.reserve(&unused(&b));
         let offset = names.fresh("offset");
         let mut parameters = vec![String::new(), format!("{offset}: number")];
         let mut locals = Vec::new();
@@ -219,8 +219,10 @@ pub fn module(schema: &Schema, layout: &Layout, slice: &Slice) -> String {
 
         let mut names = module_names.clone();
         let b = names.fresh("b");
+        names.reserve(&unused(&b));
         let offset = names.fresh("offset");
         let limit = names.fresh("limit");
+        names.reserve(&unused(&limit));
         let mut returns = vec!["number".to_owned()];
         for argument in &message.arguments {
             returns.push(refs.type_text(&argument.ty));

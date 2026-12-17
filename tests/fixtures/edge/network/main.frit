@@ -4,6 +4,7 @@ import "./long.frit"
 import "./oneway.frit"
 import "./relay.frit"
 import "./requests.frit"
+import "./shadows.frit"
 import "./signals.frit"
 
 namespace Edge

@@ -7,7 +7,21 @@ change.
 ## Unreleased
 
 Fixes to `v0.1.0`. The generated modules change for every schema, so run
-`frit build` after upgrading. Message IDs and fingerprints stay as they are.
+`frit build` after upgrading. Message IDs stay as they are. The fingerprint
+changes only for a schema with `returns: ()`.
+
+Generated code:
+
+- A request and an event named like its reply, such as `Find` and `FindReply`,
+  no longer replace each other's codecs.
+- `returns: ()` has a fingerprint of its own. It decodes at another cost than
+  a request without `returns`, and the handshake could not tell the two apart.
+- A namespace of more than 64 messages exports the types of its requests, as a
+  smaller one does.
+- A side that receives nothing type checks in a schema of more than 512
+  messages. So do a tuple in `returns` with an enum in it, a namespace named
+  like the local for another one's types, and arguments such as `_limit`.
+- What a handler returns for a tuple has to be a table without a metatable.
 
 The runtime:
 
@@ -26,6 +40,11 @@ The compiler:
   deleted, and IDs are not given out again when the lockfile is missing.
 - `E0703` for a lockfile or manifest at the path of a directory another path
   needs, which failed halfway through a build.
+- What a request returns has the limits of an argument: 32 levels, types from
+  96 namespaces, and 128 fields in a tuple.
+- `E0415` also for an alias with the name of an Instance class.
+- Declarations too large to count no longer overflow.
+- Float bounds in the manifest are written so that a schema can use them.
 - `frit init` writes nothing when the schema has no place to go.
 
 The test build:

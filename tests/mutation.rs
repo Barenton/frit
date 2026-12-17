@@ -43,7 +43,7 @@ const GAME: [(&str, &str); 6] = [
     ),
 ];
 
-const EDGE: [(&str, &str); 9] = [
+const EDGE: [(&str, &str); 10] = [
     ("frit.toml", CONFIG),
     (
         "network/main.frit",
@@ -68,6 +68,10 @@ const EDGE: [(&str, &str); 9] = [
     (
         "network/requests.frit",
         include_str!("fixtures/edge/network/requests.frit"),
+    ),
+    (
+        "network/shadows.frit",
+        include_str!("fixtures/edge/network/shadows.frit"),
     ),
     (
         "network/signals.frit",
