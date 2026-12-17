@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Barenton/frit/security/advisories/new
+    about: Report it privately if a client can crash the server or get past its limits.
