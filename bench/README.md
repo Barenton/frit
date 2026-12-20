@@ -2,8 +2,9 @@
 
 Frit's performance targets are set against existing tools on the same
 workloads. This directory holds the workloads and the harness that runs them
-in Roblox Studio. The [results](results/2026-12-13/README.md) say where Frit
-stands.
+in Roblox Studio. The [latest results](results/2026-12-20/README.md) say
+where Frit stands on the mixed workload as clients are added, and the
+[results of 2026-12-13](results/2026-12-13/README.md) cover every workload.
 
 ## What is compared
 
