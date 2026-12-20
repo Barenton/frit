@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
+local Build = require(ReplicatedStorage.Generated.Build)
 local Control = require(ReplicatedStorage.Bench.Control)
 local Endpoint = require(ReplicatedStorage.Bench.Endpoint)
 local Messages = require(ReplicatedStorage.Bench.Messages)
@@ -60,6 +61,7 @@ local function readSettings(): (Runner.Settings?, boolean)
 			Clients = arguments.Clients or 1,
 			Only = arguments.Only,
 			ResultsUrl = arguments.ResultsUrl,
+			Machine = arguments.Machine,
 		},
 			true
 	end
@@ -71,6 +73,7 @@ local function readSettings(): (Runner.Settings?, boolean)
 	local only = Workspace:GetAttribute("BenchOnly")
 	local resultsUrl = Workspace:GetAttribute("BenchResultsUrl")
 	local resultsStore = Workspace:GetAttribute("BenchResultsStore")
+	local machine = Workspace:GetAttribute("BenchMachine")
 	local store = if type(resultsStore) == "string" and resultsStore ~= ""
 		then resultsStore
 		else nil
@@ -81,6 +84,7 @@ local function readSettings(): (Runner.Settings?, boolean)
 		Only = if type(only) == "string" and only ~= "" then only else nil,
 		ResultsUrl = if type(resultsUrl) == "string" and resultsUrl ~= "" then resultsUrl else nil,
 		ResultsStore = store,
+		Machine = if type(machine) == "string" and machine ~= "" then machine else nil,
 	},
 		false
 end
@@ -89,7 +93,22 @@ local function setStatus(status: string)
 	Workspace:SetAttribute(STATUS_ATTRIBUTE, status)
 end
 
-local function runProbesAsync(): { [string]: any }
+-- What a report measured and where: the build, the engine of each side and the machine.
+local function provenance(settings: Runner.Settings, session: Session.Session): { [string]: any }
+	local clientEngines: { string } = {}
+	for _, player in session.Members do
+		table.insert(clientEngines, session.EngineVersions[player])
+	end
+	return {
+		Build = Build,
+		Machine = settings.Machine,
+		Studio = RunService:IsStudio(),
+		ServerEngine = Control.EngineVersion(),
+		ClientEngines = clientEngines,
+	}
+end
+
+local function runProbesAsync(settings: Runner.Settings): { [string]: any }
 	local session = Session.new(Control.NoSubject)
 	setStatus("Waiting for clients")
 	assert(Session.AwaitMembersAsync(session, 1, JOIN_TIMEOUT_SECONDS), "no client joined")
@@ -99,6 +118,7 @@ local function runProbesAsync(): { [string]: any }
 	assert(#session.Members == 1, "the probes need exactly one client")
 
 	setStatus("Probing")
+	local origin = provenance(settings, session)
 	local player = session.Members[1]
 	local report = Probes.RunServerAsync(player, function(request: Probes.Request)
 		local replies = Session.RequestAsync(session, "Probe", PROBE_TIMEOUT_SECONDS, request)
@@ -106,12 +126,17 @@ local function runProbesAsync(): { [string]: any }
 	end)
 
 	Session.Destroy(session)
-	return { Subject = PROBES_NAME, FinishedAt = os.time(), Probes = report }
+	return {
+		Subject = PROBES_NAME,
+		FinishedAt = os.time(),
+		Provenance = origin,
+		Probes = report,
+	}
 end
 
 local function runAsync(settings: Runner.Settings): { [string]: any }
 	if settings.Subject == PROBES_NAME then
-		return runProbesAsync()
+		return runProbesAsync(settings)
 	end
 
 	local module = script.Parent.Subjects:FindFirstChild(settings.Subject)
@@ -132,6 +157,7 @@ local function runAsync(settings: Runner.Settings): { [string]: any }
 	for _, player in session.Members do
 		table.insert(clientLoadSeconds, session.LoadSeconds[player])
 	end
+	local origin = provenance(settings, session)
 
 	local runs = Runner.RunAsync(settings, session, endpoint, setStatus)
 
@@ -143,6 +169,7 @@ local function runAsync(settings: Runner.Settings): { [string]: any }
 		Clients = settings.Clients,
 		Only = settings.Only,
 		FinishedAt = os.time(),
+		Provenance = origin,
 		Messages = Messages.ByName,
 		ServerLoadSeconds = endpoint.LoadSeconds,
 		ClientLoadSeconds = clientLoadSeconds,

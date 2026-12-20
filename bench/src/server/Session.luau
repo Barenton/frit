@@ -14,6 +14,8 @@ export type Session = {
 	-- Clients that have loaded the subject, in the order they did.
 	Members: { Player },
 	LoadSeconds: { [Player]: number },
+	-- What `version()` returned on each member.
+	EngineVersions: { [Player]: string },
 	NextRequest: number,
 	-- Answers so far to each open request, by request identity.
 	Pending: { [number]: { [Player]: any } },
@@ -41,6 +43,7 @@ local function new(subjectName: string): Session
 		SubjectName = subjectName,
 		Members = {},
 		LoadSeconds = {},
+		EngineVersions = {},
 		NextRequest = 1,
 		Pending = {},
 		OnMember = nil,
@@ -53,7 +56,9 @@ local function new(subjectName: string): Session
 			send(session, player, "Load", subjectName)
 		elseif kind == "Loaded" then
 			if table.find(session.Members, player) == nil then
-				session.LoadSeconds[player] = payload
+				local loaded = payload :: Control.Loaded
+				session.LoadSeconds[player] = loaded.LoadSeconds
+				session.EngineVersions[player] = loaded.EngineVersion
 				table.insert(session.Members, player)
 				if session.OnMember then
 					session.OnMember(player)

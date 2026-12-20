@@ -19,7 +19,9 @@ Runs are checked before they are used:
   the same checksum over what arrived. Otherwise its cells read "unequal".
 - Receive times read "invalid" where the timed handler did not bracket the subject's own.
 
-What was left out, and why, is listed after the tables.
+What was left out, and why, is listed after the tables, followed by the build and the engine
+each session ran. Reports from different engine versions are not comparable, and a warning says
+so.
 """
 
 import collections
@@ -201,17 +203,50 @@ COMPARED = [
 ]
 
 
+def describe_build(path, report):
+    """One line on what a report measured and where."""
+    count = report["Clients"]
+    head = f"{path}: {report['Subject']}, {count} {'client' if count == 1 else 'clients'}"
+    origin = report.get("Provenance")
+    if origin is None:
+        return f"{head}, build not recorded"
+    build = origin["Build"]
+    commit = build["Commit"][:7] + (" with uncommitted changes" if build["Changed"] else "")
+    engines = sorted({origin["ServerEngine"], *origin["ClientEngines"]})
+    parts = [head, f"commit {commit}"]
+    tool = "Frit" if report["Subject"].startswith("Frit") else report["Subject"]
+    if tool == "Frit":
+        parts.append(f"Frit {build['Frit']} with {build['Limits']} limits")
+    elif tool in build:
+        parts.append(f"{tool} {build[tool]}")
+    parts.append(f"engine {' and '.join(engines)}")
+    parts.append("in Studio" if origin["Studio"] else "on a live server")
+    if origin.get("Machine"):
+        parts.append(f"on {origin['Machine']}")
+    return ", ".join(parts)
+
+
+def engine_versions(report):
+    origin = report.get("Provenance")
+    if origin is None:
+        return None
+    return origin["ServerEngine"], tuple(sorted(set(origin["ClientEngines"])))
+
+
 def load(paths):
     """Reads the reports into sessions keyed by (workload, subject).
 
     Returns the workload order, the subject order, the sessions, the skips, the load times per
-    subject, which messages are reliable, and the runs that were left out.
+    subject, which messages are reliable, the runs that were left out and a line on the build of
+    each report.
     """
     workloads, subjects = [], []
     sessions, skipped, excluded = {}, {}, []
     load_times = collections.defaultdict(lambda: {"Server": [], "Client": []})
     reliable = {}
     profiles = set()
+    builds = []
+    engines = set()
 
     for path in paths:
         with open(path, encoding="utf-8") as file:
@@ -223,6 +258,8 @@ def load(paths):
             continue
 
         profiles.add(report["Profile"])
+        builds.append(describe_build(path, report))
+        engines.add(engine_versions(report))
         for name, message in report["Messages"].items():
             reliable[name] = message["Reliable"]
 
@@ -250,6 +287,8 @@ def load(paths):
 
     if len(profiles) > 1:
         sys.exit(f"The reports use more than one profile: {', '.join(sorted(profiles))}")
+    if len(engines - {None}) > 1:
+        print("Warning: the reports come from more than one engine version", file=sys.stderr)
 
     def rank(subject):
         name, clients = subject.split(", ")
@@ -257,7 +296,7 @@ def load(paths):
         return int(clients.split()[0]), position
 
     subjects.sort(key=rank)
-    return workloads, subjects, sessions, skipped, load_times, reliable, excluded
+    return workloads, subjects, sessions, skipped, load_times, reliable, excluded, builds
 
 
 def most_common(values):
@@ -368,7 +407,7 @@ def print_list(heading, lines):
 
 
 def main(paths):
-    workloads, subjects, sessions, skipped, load_times, reliable, excluded = load(paths)
+    workloads, subjects, sessions, skipped, load_times, reliable, excluded, builds = load(paths)
     unequal = unequal_work(workloads, subjects, sessions, reliable)
 
     def cell_for(cell, compared):
@@ -422,6 +461,7 @@ def main(paths):
         "Skipped",
         sorted(f"{name}, {subject}: {why}" for (name, subject), why in skipped.items()),
     )
+    print_list("Sessions", builds)
 
 
 if __name__ == "__main__":

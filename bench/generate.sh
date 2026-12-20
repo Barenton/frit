@@ -40,3 +40,29 @@ for link in generated/frit/server/Link.luau generated/frit-batched/server/Link.l
 		> "$link.tmp"
 	mv "$link.tmp" "$link"
 done
+
+# What was built, so that every report says which build it measured.
+pinned() {
+	sed -n "s/^$1 = \".*@\(.*\)\"$/\1/p" ../rokit.toml
+}
+# Outside a Git checkout, such as a source archive, the commit is unknown.
+commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+if [ "$commit" = unknown ] || [ -n "$(git status --porcelain)" ]; then
+	changed=true
+else
+	changed=false
+fi
+cat > generated/Build.luau <<EOF
+--!strict
+-- Written by generate.sh.
+return table.freeze({
+	Commit = "$commit",
+	-- Whether the working tree had uncommitted changes when the subjects were generated.
+	Changed = $changed,
+	Limits = "${FRIT_LIMITS:-raised}",
+	Frit = "$($frit --version | cut -d ' ' -f 2)",
+	Zap = "$(pinned zap)",
+	Blink = "$(pinned blink)",
+	BlinkBlox = "$(pinned blinkblox)",
+})
+EOF

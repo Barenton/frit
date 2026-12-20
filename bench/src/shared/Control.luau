@@ -1,4 +1,5 @@
 --!strict
+--!nolint DeprecatedApi
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -25,6 +26,8 @@ export type Kind =
 	| "Leave"
 	| "Probe"
 	| "Reply"
+-- What a client sends with Loaded.
+export type Loaded = { LoadSeconds: number, EngineVersion: string }
 
 local NAME = "BenchControl"
 -- Sent with Load when the run has no subject for the client to load.
@@ -32,12 +35,30 @@ local NO_SUBJECT = "None"
 -- The identity of a message that expects no answer.
 local NO_REQUEST = 0
 local WAIT_SECONDS = 30
+-- The engine version a report gives when the engine does not say.
+local UNKNOWN_VERSION = "unknown"
 
 local function create(): RemoteEvent
 	local remote = Instance.new("RemoteEvent")
 	remote.Name = NAME
 	remote.Parent = ReplicatedStorage
 	return remote
+end
+
+-- `version` is deprecated without a replacement, and nothing else gives a script the engine's
+-- version. Selene's Roblox library does not define it. If the engine drops it, reports give the
+-- version as unknown.
+local function engineVersion(): string
+	-- selene: allow(undefined_variable)
+	local read = version
+	if typeof(read) ~= "function" then
+		return UNKNOWN_VERSION
+	end
+	return read()
+end
+
+local function loaded(loadSeconds: number): Loaded
+	return { LoadSeconds = loadSeconds, EngineVersion = engineVersion() }
 end
 
 local function waitAsync(): RemoteEvent?
@@ -48,5 +69,7 @@ return table.freeze({
 	NoSubject = NO_SUBJECT,
 	NoRequest = NO_REQUEST,
 	Create = create,
+	EngineVersion = engineVersion,
+	Loaded = loaded,
 	WaitAsync = waitAsync,
 })

@@ -24,6 +24,8 @@ export type Settings = {
 	ResultsUrl: string?,
 	-- The data store the finished report is written to, if any.
 	ResultsStore: string?,
+	-- A name for the machine the session ran on, copied into the report.
+	Machine: string?,
 }
 type Totals = { Offered: number, Delivered: number, Digest: number }
 type Churn = {

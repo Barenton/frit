@@ -26,7 +26,7 @@ local function main()
 		local loaded = Endpoint.LoadAsync("Client", subject)
 		endpoint = loaded
 		Endpoint.Start(loaded)
-		control:FireServer("Loaded", Control.NoRequest, loaded.LoadSeconds)
+		control:FireServer("Loaded", Control.NoRequest, Control.Loaded(loaded.LoadSeconds))
 	end
 
 	control.OnClientEvent:Connect(function(kind: Control.Kind, request: number, payload: any)
@@ -36,7 +36,7 @@ local function main()
 
 		if kind == "Load" then
 			if payload == Control.NoSubject then
-				control:FireServer("Loaded", Control.NoRequest, 0)
+				control:FireServer("Loaded", Control.NoRequest, Control.Loaded(0))
 			elseif not loading then
 				loading = true
 				loadAsync(payload)

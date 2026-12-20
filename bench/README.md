@@ -203,6 +203,7 @@ game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(1, {
 	Profile = "Short",
 	Clients = 1,
 	ResultsUrl = "http://localhost:8765/blinkblox", -- optional
+	Machine = "desk", -- optional, a name for this machine
 })
 ```
 
@@ -211,11 +212,21 @@ The server returns its report as JSON from the call above and posts it to
 to `ServerStorage.BenchResults`. `Only` takes workload names separated by
 commas.
 
+Every report says what it measured: the commit `generate.sh` ran at and
+whether the working tree had changes, the version of each tool, whether Frit's
+limits were raised, the engine version of the server and of each client,
+whether it ran in Studio, and the machine's name if one was given. That comes
+from `generated/Build.luau`, which `generate.sh` writes, so rebuild the place
+after generating. The engine version is what `version()` returns. Roblox has
+deprecated it and offers nothing in its place. If it is removed, reports give
+the version as `unknown`.
+
 Played by hand or on a live server, the place reads the same settings from
 attributes on `Workspace` instead: `BenchSubject`, `BenchProfile`,
-`BenchClients`, `BenchOnly` and `BenchResultsUrl`. Without `BenchSubject` it
-does nothing. On a live server, set `BenchResultsStore` to the name of a data
-store and the report is written there, under a key the server prints.
+`BenchClients`, `BenchOnly`, `BenchResultsUrl` and `BenchMachine`. Without
+`BenchSubject` it does nothing. On a live server, set `BenchResultsStore` to
+the name of a data store and the report is written there, under a key the
+server prints.
 `BenchSubject` can then list several subjects separated by commas. Each new
 server takes the next one, and sends its players out when it has finished, so
 joining again runs the subjects in turn.
@@ -223,6 +234,8 @@ joining again runs the subjects in turn.
 `tools/summarize.py` turns reports of one profile into the tables used in the
 results, and applies the checks described above. Given several sessions of the
 same subject and client count, it reports the median of the session medians.
+It lists each session's build last, and warns when the reports come from more
+than one engine version.
 
 ```sh
 python3 bench/tools/summarize.py reports/short-1-*.json

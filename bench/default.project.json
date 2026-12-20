@@ -8,6 +8,9 @@
 			},
 			"Generated": {
 				"$className": "Folder",
+				"Build": {
+					"$path": "generated/Build.luau"
+				},
 				"Zap": {
 					"$path": "generated/zap/Client.luau"
 				},
