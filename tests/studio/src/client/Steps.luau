@@ -8,14 +8,20 @@ local Workspace = game:GetService("Workspace")
 
 local Tests = ReplicatedStorage.Tests
 local playerScripts = script.Parent.Parent
+-- The scripts are copied into PlayerScripts one by one, and on a client that joins once the
+-- test is under way this one can run before the networks are there.
+local domainsClient = playerScripts:WaitForChild("DomainsClient")
+local edgeClient = playerScripts:WaitForChild("EdgeClient")
+local gameClient = playerScripts:WaitForChild("Client")
+local scaleClient = playerScripts:WaitForChild("ScaleClient")
 
 local Check = require(Tests.Check)
-local DomainsNetwork = require(playerScripts.DomainsClient.network)
-local EdgeNetwork = require(playerScripts.EdgeClient.network)
-local GameNetwork = require(playerScripts.Client.network)
+local DomainsNetwork = require(domainsClient.network)
+local EdgeNetwork = require(edgeClient.network)
+local GameNetwork = require(gameClient.network)
 local Samples = require(Tests.Samples)
-local ScaleModule = require(playerScripts.ScaleClient.network.Scale)
-local ScaleNetwork = require(playerScripts.ScaleClient.network)
+local ScaleModule = require(scaleClient.network.Scale)
+local ScaleNetwork = require(scaleClient.network)
 
 type Packed = { [number]: any, n: number }
 type Step = (...any) -> ...any
@@ -133,6 +139,11 @@ function steps.start(network: string): (boolean, string?, string, string)
 	local ok, reason = subject.StartAsync()
 	local _, after = subject.WaitUntilReadyAsync(60)
 	return ok, reason, subject.State(), `{early} {across[1]} {across[2]} {after}`
+end
+
+-- Starts the network without waiting for the handshake to finish.
+function steps.startNoWait(network: string)
+	task.spawn(NETWORKS[network].StartAsync)
 end
 
 function steps.startThrows(network: string): string

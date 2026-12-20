@@ -108,8 +108,15 @@ print(game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(2, { Clie
 ```
 
 Playing the place by hand runs the same cases with one client, apart from the
-ones that need a second. Either way each case prints a `[FritTest]` line, and
-the last line counts passes and failures. A run takes about half a minute.
+ones that need a second and the lifecycle cases, which bring in clients of
+their own with `StudioTestService:AddPlayers` and have them leave. Either way
+each case prints a `[FritTest]` line, and the last line counts passes and
+failures. A run takes about a minute.
+
+The lifecycle cases cannot reach every race. The server's flush stops early
+for the frame only when its shared byte allowance runs out, which takes more
+recipients than Studio can run, so a player leaving in the middle of one is
+not tested.
 
 The server script runs the cases in `studio/src/server/Cases`. A client does
 nothing on its own: it answers the steps the server asks for, which are in

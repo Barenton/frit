@@ -19,6 +19,9 @@ export type Context = {
 	OtherPlayer: Player?,
 	-- Every line the server has logged since the run began.
 	Logs: { string },
+	-- Brings in one more test client and waits for it. Only a run StudioTestService started
+	-- can add clients.
+	Join: (() -> (Client, Player))?,
 }
 
 local DEFAULT_WAIT_SECONDS = 5

@@ -14,6 +14,7 @@ local EdgeCases = require(script.Parent.Cases.Edge)
 local GameCases = require(script.Parent.Cases.Game)
 local Harness = require(script.Parent.Harness)
 local HostileCases = require(script.Parent.Cases.Hostile)
+local LifecycleCases = require(script.Parent.Cases.Lifecycle)
 local RequestCases = require(script.Parent.Cases.Requests)
 local ScaleCases = require(script.Parent.Cases.Scale)
 local UnitCases = require(script.Parent.Cases.Units)
@@ -84,12 +85,24 @@ local function main()
 		return
 	end
 	local otherPlayer = readyPlayers[2]
+
+	local function join(): (Harness.Client, Player)
+		local before = #readyPlayers
+		StudioTestService:AddPlayers(1)
+		Harness.WaitFor("a new test client", function()
+			return #readyPlayers > before
+		end, CLIENT_WAIT_SECONDS)
+		local player = readyPlayers[#readyPlayers]
+		return Harness.NewClient(control, player), player
+	end
+
 	local context: Harness.Context = {
 		Main = Harness.NewClient(control, mainPlayer),
 		MainPlayer = mainPlayer,
 		Other = if otherPlayer then Harness.NewClient(control, otherPlayer) else nil,
 		OtherPlayer = otherPlayer,
 		Logs = logs,
+		Join = if fromTestService then join else nil,
 	}
 
 	EdgeCases(context)
@@ -121,6 +134,9 @@ local function main()
 			Check.Equal(outcome[4], "Closed", "the client's state")
 		end)
 	end
+
+	-- Before the edge network is destroyed. Each brings in a client that leaves.
+	LifecycleCases(context)
 
 	-- These end by destroying both networks, which prints what each had counted.
 	GameCases(context)
