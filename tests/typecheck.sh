@@ -143,3 +143,18 @@ cp -r tests/headless/. "$headless"
 			--no-strict-dm-types net run.luau wide.luau
 	done
 )
+
+# The wide-message benchmark runs on a test build too.
+bench="$(pwd)/target/bench-wide"
+rm -rf "$bench"
+mkdir -p "$bench"
+cp -r bench/wide/. "$bench"
+(
+	cd "$bench"
+	"$frit" build
+	for solver in false true; do
+		echo "$bench, new solver: $solver"
+		luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
+			--no-strict-dm-types net run.luau
+	done
+)

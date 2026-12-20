@@ -1,0 +1,211 @@
+// One event of each width in each direction, reliable and batched. The rates are
+// raised so that the benchmark measures decoding and dispatch, not the limits.
+namespace Wide
+
+event UpReliable1 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16),
+}
+
+event UpBatched1 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16),
+}
+
+event DownReliable1 {
+    from: server,
+    data: (f1: u16),
+}
+
+event DownBatched1 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16),
+}
+
+event UpReliable2 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16),
+}
+
+event UpBatched2 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16),
+}
+
+event DownReliable2 {
+    from: server,
+    data: (f1: u16, f2: u16),
+}
+
+event DownBatched2 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16, f2: u16),
+}
+
+event UpReliable3 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16),
+}
+
+event UpBatched3 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16),
+}
+
+event DownReliable3 {
+    from: server,
+    data: (f1: u16, f2: u16, f3: u16),
+}
+
+event DownBatched3 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16, f2: u16, f3: u16),
+}
+
+event UpReliable4 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16),
+}
+
+event UpBatched4 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16),
+}
+
+event DownReliable4 {
+    from: server,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16),
+}
+
+event DownBatched4 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16),
+}
+
+event UpReliable6 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16),
+}
+
+event UpBatched6 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16),
+}
+
+event DownReliable6 {
+    from: server,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16),
+}
+
+event DownBatched6 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16),
+}
+
+event UpReliable8 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16),
+}
+
+event UpBatched8 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16),
+}
+
+event DownReliable8 {
+    from: server,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16),
+}
+
+event DownBatched8 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16),
+}
+
+event UpReliable12 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16),
+}
+
+event UpBatched12 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16),
+}
+
+event DownReliable12 {
+    from: server,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16),
+}
+
+event DownBatched12 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16),
+}
+
+event UpReliable16 {
+    from: client,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16, f13: u16, f14: u16, f15: u16, f16: u16),
+}
+
+event UpBatched16 {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16, f13: u16, f14: u16, f15: u16, f16: u16),
+}
+
+event DownReliable16 {
+    from: server,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16, f13: u16, f14: u16, f15: u16, f16: u16),
+}
+
+event DownBatched16 {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (f1: u16, f2: u16, f3: u16, f4: u16, f5: u16, f6: u16, f7: u16, f8: u16, f9: u16, f10: u16, f11: u16, f12: u16, f13: u16, f14: u16, f15: u16, f16: u16),
+}

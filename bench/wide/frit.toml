@@ -1,0 +1,22 @@
+entry = "network/wide.frit"
+
+[output]
+shared = "out/shared"
+server = "out/server"
+client = "out/client"
+test = "net"
+shared_instance = "ReplicatedStorage.Shared"
+
+[runtime]
+flush = "manual"
+
+[limits]
+frames_to_server = 512
+
+[budgets]
+packets_per_second = 10000
+bytes_per_second = 16777216
+messages_per_second = 100000
+decode_cost_per_second = 16777216
+instance_decode_cost_per_second = 1073741824
+event_rate = 10000

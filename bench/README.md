@@ -283,6 +283,27 @@ python3 bench/tools/summarize.py reports/short-1-*.json
 `tools/generation.py` times each compiler on the benchmark schema and counts
 what it generates.
 
+## Wide messages
+
+None of the workloads sends a message of more than three arguments, which
+Frit decodes on a path of its own. `wide/` measures that path under Lune, on
+a test build, for messages of 1 to 16 `u16` arguments in each direction:
+
+```sh
+sh bench/wide/run.sh 1000
+```
+
+The argument is the number of packets a case, 300 by default. Each row is a
+packet of one reliable message, of 32 reliable messages or of 32 batched ones,
+and gives the median time of the step that delivers it, per message, and the
+bytes the most common step allocated. The time includes the test link's own
+work, which is the same for every width. A step allocates 192 bytes however
+narrow its messages, which is the floor to compare against.
+
+The numbers are Lune's and this machine's, not the engine's. Compare two
+revisions by running each in turn on an idle machine, three times or more,
+and count only differences whose ranges do not overlap.
+
 ## Engine checks
 
 `Subject = "Probes"` runs checks of engine behavior that the specification
