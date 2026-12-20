@@ -77,7 +77,11 @@ that are closed or fail while they wait, and the player leaving.
 `headless/frames.luau` has a client send steadily for a minute at 60, 144 and
 240 frames a second. It checks that every reliable message arrives in order,
 that few are held back, that a full queue stops at its limit, and that nothing
-arrives once either side has gone. Both run under
+arrives once either side has gone. `headless/allowance.luau` queues more for
+forty players without clients than a frame's shared byte allowance can send,
+has players leave around the one the next frame has to start with, and checks
+who each frame serves, in what order, and that a player who left gives their
+queue back to the server's total. All three run under
 [Lune](https://github.com/lune-org/lune), which `rokit.toml` pins:
 
 ```sh

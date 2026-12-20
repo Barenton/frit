@@ -385,6 +385,7 @@ the server has one for all recipients together. Every flush in the same frame,
 automatic or manual, draws from the same allowances. What does not fit stays
 queued, in order. When the shared allowance runs out before every recipient
 has been served, the next frame starts with the recipients that were left out.
+If the first of them has left the game by then, it starts with the next.
 
 `Flush` hands packets to the engine. It does not wait for them to arrive, and
 flushing right before `Destroy` does not guarantee that clients receive them.
