@@ -212,6 +212,37 @@ The server returns its report as JSON from the call above and posts it to
 to `ServerStorage.BenchResults`. `Only` takes workload names separated by
 commas.
 
+`tools/receive.py` keeps what sessions post. It writes each report to the
+directory it is given, named after the URL's path, and refuses a name it
+already has:
+
+```sh
+python3 bench/tools/receive.py reports
+```
+
+Studio reaches it at `localhost` from Windows when it runs under WSL too.
+Sessions that are compared have to run in turn, and a script can start them
+one after another, from the command bar or from any tool that runs Luau in
+Studio's edit mode. The first argument is the number of clients again. This
+runs three rounds, alternating which subject goes first:
+
+```lua
+local orders = { { "BlinkBlox", "FritBatched" }, { "FritBatched", "BlinkBlox" } }
+for round = 1, 3 do
+	for _, clients in { 1, 2, 4, 8 } do
+		for _, subject in orders[(round - 1) % 2 + 1] do
+			game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(clients, {
+				Subject = subject,
+				Profile = "Short",
+				Clients = clients,
+				Only = "Mixed",
+				ResultsUrl = `http://localhost:8765/short-{clients}-{subject}-{round}`,
+			})
+		end
+	end
+end
+```
+
 Every report says what it measured: the commit `generate.sh` ran at and
 whether the working tree had changes, the version of each tool, whether Frit's
 limits were raised, the engine version of the server and of each client,
