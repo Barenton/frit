@@ -223,9 +223,17 @@ pub fn module(schema: &Schema, layout: &Layout, slice: &Slice) -> String {
         let offset = names.fresh("offset");
         let limit = names.fresh("limit");
         names.reserve(&unused(&limit));
+        // A message of more than three arguments leaves them in a list of the transport's
+        // instead of returning them, which would take a table to hold. The values are then
+        // passed to the message's encoder in a branch that never runs, so that the type
+        // checker still holds them to the message's types, as a return annotation would.
+        let into =
+            (message.arguments.len() > 3).then(|| (names.fresh("values"), names.fresh("base")));
         let mut returns = vec!["number".to_owned()];
-        for argument in &message.arguments {
-            returns.push(refs.type_text(&argument.ty));
+        if into.is_none() {
+            for argument in &message.arguments {
+                returns.push(refs.type_text(&argument.ty));
+            }
         }
         let returns = match returns.as_slice() {
             [only] => only.clone(),
@@ -243,16 +251,33 @@ pub fn module(schema: &Schema, layout: &Layout, slice: &Slice) -> String {
             values.push(body.read(&argument.ty, &argument.name, rest));
             rest -= layout.of(&argument.ty).min_size;
         }
-        values.insert(0, body.at());
+        let end = body.at();
         let (uses_buffer, uses_limit) = body.uses();
-        inner.returns(&values);
+        let buffer_name = parameter(&b, uses_buffer || into.is_some());
+        let mut parameters = vec![
+            format!("{buffer_name}: buffer"),
+            format!("{offset}: number"),
+            format!("{}: number", parameter(&limit, uses_limit)),
+        ];
+        if let Some((list, base)) = &into {
+            for (position, value) in values.iter().enumerate() {
+                inner.assign(&format!("{list}[{base} + {}]", position + 1), value);
+            }
+            inner.open("if false then");
+            let mut arguments = vec![buffer_name.as_str(), offset.as_str()];
+            arguments.extend(values.iter().map(String::as_str));
+            inner.call("", &format!("{table}.Encode{}", message.name), &arguments);
+            inner.close("end");
+            inner.line(&format!("return {end}"));
+            parameters.push(format!("{list}: {{ any }}"));
+            parameters.push(format!("{base}: number"));
+        } else {
+            values.insert(0, end);
+            inner.returns(&values);
+        }
         code.function(
             &format!("function {table}.Decode{}", message.name),
-            &[
-                format!("{}: buffer", parameter(&b, uses_buffer)),
-                format!("{offset}: number"),
-                format!("{}: number", parameter(&limit, uses_limit)),
-            ],
+            &parameters,
             &returns,
         );
         code.append(inner);

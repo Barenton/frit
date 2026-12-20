@@ -108,8 +108,8 @@ receiver charges that once before decoding. A refused packet is charged the
 same as before or less, never more.
 
 **Decoded values without a table for each frame.** Up to three arguments are
-kept in three lists indexed by frame. A message with more is packed as
-before.
+kept in three lists indexed by frame. A message with more is decoded into one
+list the transport reuses for every packet.
 
 **One thread for a packet's listeners.** The listeners of a packet are called
 one after another from one pooled thread. A listener that yields keeps the

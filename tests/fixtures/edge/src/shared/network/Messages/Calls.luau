@@ -219,14 +219,24 @@ end
 function Messages.DecodeMany(
 	b: buffer,
 	offset: number,
-	_limit: number
-): (number, number, number, number, number, number)
+	_limit: number,
+	values: { any },
+	base: number
+): number
 	local call2 = buffer.readu32(b, offset)
 	local call = buffer.readu8(b, offset + 4)
 	local a = buffer.readu8(b, offset + 5)
 	local b2 = buffer.readu8(b, offset + 6)
 	local c = buffer.readu8(b, offset + 7)
-	return offset + 8, call2, call, a, b2, c
+	values[base + 1] = call2
+	values[base + 2] = call
+	values[base + 3] = a
+	values[base + 4] = b2
+	values[base + 5] = c
+	if false then
+		Messages.EncodeMany(b, offset, call2, call, a, b2, c)
+	end
+	return offset + 8
 end
 
 function Messages.WriteManyReply(b: buffer, offset: number, value: { number }): number

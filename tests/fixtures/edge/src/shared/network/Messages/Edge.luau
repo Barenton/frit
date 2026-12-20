@@ -254,24 +254,10 @@ end
 function Messages.DecodeNames(
 	b: buffer,
 	offset: number,
-	_limit: number
-): (
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number,
-	number
-)
+	_limit: number,
+	values: { any },
+	base: number
+): number
 	local b2 = buffer.readu8(b, offset)
 	local offset2 = buffer.readu8(b, offset + 1)
 	local limit2 = buffer.readu8(b, offset + 2)
@@ -286,21 +272,41 @@ function Messages.DecodeNames(
 	local messages = buffer.readu8(b, offset + 11)
 	local shared = buffer.readu8(b, offset + 12)
 	local SCRATCH = buffer.readu8(b, offset + 13)
-	return offset + 14,
-		b2,
-		offset2,
-		limit2,
-		wire2,
-		export2,
-		player,
-		players,
-		listener,
-		reason,
-		frameEnd,
-		transport,
-		messages,
-		shared,
-		SCRATCH
+	values[base + 1] = b2
+	values[base + 2] = offset2
+	values[base + 3] = limit2
+	values[base + 4] = wire2
+	values[base + 5] = export2
+	values[base + 6] = player
+	values[base + 7] = players
+	values[base + 8] = listener
+	values[base + 9] = reason
+	values[base + 10] = frameEnd
+	values[base + 11] = transport
+	values[base + 12] = messages
+	values[base + 13] = shared
+	values[base + 14] = SCRATCH
+	if false then
+		Messages.EncodeNames(
+			b,
+			offset,
+			b2,
+			offset2,
+			limit2,
+			wire2,
+			export2,
+			player,
+			players,
+			listener,
+			reason,
+			frameEnd,
+			transport,
+			messages,
+			shared,
+			SCRATCH
+		)
+	end
+	return offset + 14
 end
 
 function Messages.EncodeNamesBack(
@@ -361,18 +367,10 @@ end
 function Messages.DecodeNamesBack(
 	b: buffer,
 	offset: number,
-	limit: number
-): (
-	number,
-	number,
-	number,
-	string?,
-	number,
-	EdgeTypes.Mode,
-	number,
-	number,
-	number
-)
+	limit: number,
+	values: { any },
+	base: number
+): number
 	local player = buffer.readu8(b, offset)
 	local players = buffer.readu8(b, offset + 1)
 	local tag = buffer.readu8(b, offset + 2)
@@ -408,7 +406,29 @@ function Messages.DecodeNamesBack(
 	local messages = buffer.readu8(b, offset)
 	local shared = buffer.readu8(b, offset + 1)
 	local SCRATCH = buffer.readu8(b, offset + 2)
-	return offset + 3, player, players, reason, frameEnd, transport, messages, shared, SCRATCH
+	values[base + 1] = player
+	values[base + 2] = players
+	values[base + 3] = reason
+	values[base + 4] = frameEnd
+	values[base + 5] = transport
+	values[base + 6] = messages
+	values[base + 7] = shared
+	values[base + 8] = SCRATCH
+	if false then
+		Messages.EncodeNamesBack(
+			b,
+			offset,
+			player,
+			players,
+			reason,
+			frameEnd,
+			transport,
+			messages,
+			shared,
+			SCRATCH
+		)
+	end
+	return offset + 3
 end
 
 function Messages.EncodeNothing(_b: buffer, offset: number): number

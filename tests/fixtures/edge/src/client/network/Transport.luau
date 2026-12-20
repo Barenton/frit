@@ -165,7 +165,8 @@ local callCount = 0
 local nextCall = 0
 
 -- The frames of the packet being received. A message of up to three arguments has them in
--- the three lists, and a longer one has all of them packed.
+-- the three lists. A longer one has them in `frameValues`, from the position after its
+-- `frameStarts` entry, so that its values take no table of their own.
 local frameIds: { number } = {}
 -- Where each frame ends. A message that continues a run has no header in front of it, and
 -- its end is stored negated to say so.
@@ -173,9 +174,15 @@ local frameEnds: { number } = {}
 local frameFirst: { any } = {}
 local frameSecond: { any } = {}
 local frameThird: { any } = {}
-local framePacked: { { [number]: any, n: number } } = {}
-local anyPacked = false
+local frameStarts: { number } = {}
+local frameValues: { any } = {}
+-- How far into `frameValues` this packet has written, so that clearing it stops there. A
+-- list that grew past `VALUES_KEPT` is replaced rather than kept at that size.
+local valuesUsed = 0
 local frameCount = 0
+-- Past this many values, clearing the whole list is cheaper than clearing them one by one.
+local VALUES_CLEARED_EACH = 64
+local VALUES_KEPT = 1024
 -- Where delivery of those frames has got to: the frame, its listeners and the last one
 -- called. `deliveries` counts the jobs started, so that a job whose listener yielded can
 -- tell that another has taken over.
@@ -354,6 +361,7 @@ local function decodeFrames(packet: buffer, count: number, minCost: number)
 	local lastId = -1
 	local decoder: any = nil
 	local few = false
+	local valuesStart = 0
 	for index = 1, count do
 		local id = frameIds[index]
 		local frameEnd = frameEnds[index]
@@ -376,12 +384,13 @@ local function decodeFrames(packet: buffer, count: number, minCost: number)
 			frameSecond[index] = second
 			frameThird[index] = third
 		else
-			local values = table.pack(decoder(packet, start, frameEnd))
-			if values[1] ~= frameEnd then
+			frameStarts[index] = valuesStart
+			valuesUsed = valuesStart + ARGUMENTS[id]
+			local finish = decoder(packet, start, frameEnd, frameValues, valuesStart)
+			if finish ~= frameEnd then
 				Wire.Fail()
 			end
-			framePacked[index] = values
-			anyPacked = true
+			valuesStart = valuesUsed
 		end
 		offset = frameEnd
 	end
@@ -456,8 +465,9 @@ local function deliver()
 		elseif arguments == 0 then
 			ok, problem = xpcall(callback, traceback)
 		else
-			local values = framePacked[index]
-			ok, problem = xpcall(callback, traceback, table.unpack(values, 2, values.n))
+			local first = frameStarts[index] + 1
+			ok, problem =
+				xpcall(callback, traceback, table.unpack(frameValues, first, first + arguments - 1))
 		end
 		slots.Count -= 1
 		if not ok then
@@ -619,10 +629,16 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 		frameSecond[index] = nil
 		frameThird[index] = nil
 	end
-	if anyPacked then
-		anyPacked = false
-		table.clear(framePacked)
+	if valuesUsed > VALUES_KEPT then
+		frameValues = {}
+	elseif valuesUsed > VALUES_CLEARED_EACH then
+		table.clear(frameValues)
+	else
+		for index = 1, valuesUsed do
+			frameValues[index] = nil
+		end
 	end
+	valuesUsed = 0
 end
 
 local function onReliable(...: unknown)
