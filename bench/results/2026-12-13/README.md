@@ -134,6 +134,8 @@ Session medians of one subject differed by up to 13% between sessions. The
 comparison therefore uses at least three sessions per subject, run in turn,
 and a difference counts only if the two sets of session medians do not
 overlap. The latency threshold is judged on a live server, not in Studio.
+`tools/summarize.py --budget FritBatched` applies these rules to a set of
+reports, and tells an inconclusive result apart from one inside the budget.
 
 ### Where Frit stands
 

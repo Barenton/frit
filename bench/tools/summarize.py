@@ -2,6 +2,7 @@
 """Summarize benchmark reports as Markdown tables.
 
 Usage: summarize.py REPORT.json [REPORT.json ...]
+       summarize.py --budget SUBJECT REPORT.json [REPORT.json ...]
 
 Each report is the JSON one session of the harness produces, for one subject and one client
 count. All of them must use the same profile.
@@ -22,6 +23,18 @@ Runs are checked before they are used:
 What was left out, and why, is listed after the tables, followed by the build and the engine
 each session ran. Reports from different engine versions are not comparable, and a warning says
 so.
+
+With --budget, it prints instead whether SUBJECT is inside the budgets in the results against
+BlinkBlox on the mixed workload, for each client count: its median script time on the
+server and on a client no more than 15% above BlinkBlox's, and its p99 latency no more than 20%
+above. A difference counts only when the two sets of session medians do not overlap, and each
+subject needs at least three sessions. The latency budget is judged on a live server, so in
+Studio it is shown and not judged.
+
+A verdict needs reports of one build, committed and with Frit's limits raised, from servers on
+one engine version, all in Studio or all on live servers, and on one machine where they name
+it. Otherwise, or when a budget is inconclusive, there is no verdict. The exit status is 0
+inside every budget judged, 1 over a budget, and 2 with no verdict.
 """
 
 import collections
@@ -38,6 +51,9 @@ UNRELIABLE_DELIVERY = 0.99
 # A client that leaves takes its counters with it, so these workloads' totals do not close.
 CHURN_WORKLOADS = {"JoinLeave"}
 SUBJECT_ORDER = ["Raw", "Zap", "Blink", "BlinkBlox", "Frit", "FritBatched"]
+BUDGET_REFERENCE = "BlinkBlox"
+BUDGET_WORKLOAD = "Mixed"
+BUDGET_SESSIONS = 3
 
 
 def spread(values, digits=1, note=""):
@@ -233,6 +249,12 @@ def engine_versions(report):
     return origin["ServerEngine"], tuple(sorted(set(origin["ClientEngines"])))
 
 
+Reports = collections.namedtuple(
+    "Reports",
+    "workloads subjects sessions skipped load_times reliable excluded builds origins",
+)
+
+
 def load(paths):
     """Reads the reports into sessions keyed by (workload, subject).
 
@@ -247,6 +269,8 @@ def load(paths):
     profiles = set()
     builds = []
     engines = set()
+    # The subject and the provenance of each report, None where the report has none.
+    origins = []
 
     for path in paths:
         with open(path, encoding="utf-8") as file:
@@ -260,6 +284,7 @@ def load(paths):
         profiles.add(report["Profile"])
         builds.append(describe_build(path, report))
         engines.add(engine_versions(report))
+        origins.append((report["Subject"], report.get("Provenance")))
         for name, message in report["Messages"].items():
             reliable[name] = message["Reliable"]
 
@@ -296,7 +321,9 @@ def load(paths):
         return int(clients.split()[0]), position
 
     subjects.sort(key=rank)
-    return workloads, subjects, sessions, skipped, load_times, reliable, excluded, builds
+    return Reports(
+        workloads, subjects, sessions, skipped, load_times, reliable, excluded, builds, origins
+    )
 
 
 def most_common(values):
@@ -407,7 +434,10 @@ def print_list(heading, lines):
 
 
 def main(paths):
-    workloads, subjects, sessions, skipped, load_times, reliable, excluded, builds = load(paths)
+    reports = load(paths)
+    workloads, subjects, sessions = reports.workloads, reports.subjects, reports.sessions
+    skipped, load_times, reliable = reports.skipped, reports.load_times, reports.reliable
+    excluded, builds = reports.excluded, reports.builds
     unequal = unequal_work(workloads, subjects, sessions, reliable)
 
     def cell_for(cell, compared):
@@ -464,7 +494,154 @@ def main(paths):
     print_list("Sessions", builds)
 
 
+def script_time(run, side):
+    """Send and receive time together, µs per tick, on the server or averaged over the clients."""
+    if side == "Server":
+        server = run["Server"]
+        return (server["Send"]["Mean"] + server["Receive"]["Mean"]) * MICROSECONDS
+    send, receive = client_time(run, "Send"), client_time(run, "Receive")
+    return None if send is None or receive is None else send + receive
+
+
+# What the budgets bound: a name, how to read it from a run, how far above BlinkBlox it may be,
+# and whether it is judged only on a live server.
+BUDGETS = [
+    ("Server script time, µs per tick", lambda run: script_time(run, "Server"), 0.15, False),
+    ("Client script time, µs per tick", lambda run: script_time(run, "Client"), 0.15, False),
+    ("Latency over all reliable messages, p99 ms", lambda run: latency(run, "P99"), 0.20, True),
+]
+
+
+def session_medians(group, extract):
+    medians = []
+    for session in group:
+        values = [value for value in map(extract, session) if value is not None]
+        if values:
+            medians.append(statistics.median(values))
+    return medians
+
+
+def budget_verdict(subject_medians, reference_medians, allowance):
+    """Inside, over or inconclusive, by the rule in the results, with the ratio of the medians."""
+    if min(len(subject_medians), len(reference_medians)) < BUDGET_SESSIONS:
+        return "inconclusive: fewer than three sessions", None
+    ratio = statistics.median(subject_medians) / statistics.median(reference_medians)
+    if ratio <= 1 + allowance:
+        return "inside", ratio
+    if min(subject_medians) > max(reference_medians):
+        return "over", ratio
+    return "inconclusive: the sessions overlap", ratio
+
+
+def unauthoritative(origins):
+    """Why these reports cannot give a release verdict. Empty when they can."""
+    reasons = []
+    if any(origin is None for origin in origins):
+        return ["a report does not record its build"]
+    builds = {json.dumps(origin["Build"], sort_keys=True) for origin in origins}
+    engines = {
+        version
+        for origin in origins
+        for version in (origin["ServerEngine"], *origin["ClientEngines"])
+    }
+    machines = {origin.get("Machine") for origin in origins} - {None}
+    if len(builds) > 1:
+        reasons.append("the reports come from more than one build")
+    if any(origin["Build"]["Changed"] for origin in origins):
+        reasons.append("a build had uncommitted changes")
+    if any(origin["Build"]["Limits"] != "raised" for origin in origins):
+        reasons.append("Frit's limits were not raised, so the work is not the same")
+    if "unknown" in engines:
+        reasons.append("an engine version is unknown")
+    if len({origin["ServerEngine"] for origin in origins}) > 1:
+        reasons.append("the servers ran more than one engine version")
+    if len({origin["Studio"] for origin in origins}) > 1:
+        reasons.append("some sessions ran in Studio and some on a live server")
+    if len(machines) > 1:
+        reasons.append("the sessions ran on more than one machine")
+    return reasons
+
+
+def check_budget(subject, paths):
+    """Prints the verdict on each budget. Returns 0 when every budget that applies was judged
+    and is met, 1 when one is exceeded, and 2 when there is no verdict to give."""
+    reports = load(paths)
+    unequal = unequal_work(reports.workloads, reports.subjects, reports.sessions, reports.reliable)
+    groups = collections.defaultdict(dict)
+    for (workload, name), group in reports.sessions.items():
+        if workload == BUDGET_WORKLOAD:
+            tool, clients = name.split(", ")
+            groups[clients][tool] = (name, group)
+
+    origins = [
+        origin for name, origin in reports.origins if name in (subject, BUDGET_REFERENCE)
+    ]
+    studio = any(origin is None or origin["Studio"] for origin in origins)
+    over = False
+    undecided = False
+    checked = 0
+    for clients, tools in sorted(groups.items(), key=lambda item: int(item[0].split()[0])):
+        if subject not in tools or BUDGET_REFERENCE not in tools:
+            continue
+        checked += 1
+        print(f"### {subject} against {BUDGET_REFERENCE}, {BUDGET_WORKLOAD}, {clients}\n")
+        problems = []
+        for tool in (subject, BUDGET_REFERENCE):
+            name, group = tools[tool]
+            if (BUDGET_WORKLOAD, name) in unequal:
+                problems.append(f"{tool} did not do the same work")
+            if any(receive_problem(run) for run in all_runs(group)):
+                problems.append(f"{tool} has invalid receive times")
+        if problems:
+            print("Not compared: " + "; ".join(problems) + ".\n")
+            undecided = True
+            continue
+
+        for title, extract, allowance, live_only in BUDGETS:
+            mine = session_medians(tools[subject][1], extract)
+            theirs = session_medians(tools[BUDGET_REFERENCE][1], extract)
+            if not mine or not theirs:
+                print(f"- {title}: not measured")
+                undecided = True
+                continue
+            verdict, ratio = budget_verdict(mine, theirs, allowance)
+            if live_only and studio:
+                verdict = "not judged, since not every session ran on a live server"
+            elif verdict == "over":
+                over = True
+            elif verdict != "inside":
+                undecided = True
+            difference = "" if ratio is None else f", {(ratio - 1) * 100:+.0f}%"
+            print(
+                f"- {title}: {spread(mine)} against {spread(theirs)}{difference}, "
+                f"allowed +{allowance * 100:.0f}%: {verdict}"
+            )
+        print()
+
+    if not checked:
+        print(
+            f"No {BUDGET_WORKLOAD} sessions of both {subject} and {BUDGET_REFERENCE} were given",
+            file=sys.stderr,
+        )
+        return 2
+
+    reasons = unauthoritative(origins)
+    if reasons:
+        print("No release verdict: " + "; ".join(reasons) + ".")
+        return 2
+    if over:
+        print("Verdict: over budget.")
+        return 1
+    if undecided:
+        print("No release verdict: a budget is inconclusive.")
+        return 2
+    print("Verdict: inside every budget judged here.")
+    return 0
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
+    if len(sys.argv) >= 4 and sys.argv[1] == "--budget":
+        sys.exit(check_budget(sys.argv[2], sys.argv[3:]))
+    if len(sys.argv) < 2 or sys.argv[1].startswith("--"):
         sys.exit(__doc__)
     main(sys.argv[1:])

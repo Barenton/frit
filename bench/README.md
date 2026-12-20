@@ -219,7 +219,8 @@ whether it ran in Studio, and the machine's name if one was given. That comes
 from `generated/Build.luau`, which `generate.sh` writes, so rebuild the place
 after generating. The engine version is what `version()` returns. Roblox has
 deprecated it and offers nothing in its place. If it is removed, reports give
-the version as `unknown`.
+the version as `unknown`, and the budget check below gives no verdict on
+them.
 
 Played by hand or on a live server, the place reads the same settings from
 attributes on `Workspace` instead: `BenchSubject`, `BenchProfile`,
@@ -235,7 +236,13 @@ joining again runs the subjects in turn.
 results, and applies the checks described above. Given several sessions of the
 same subject and client count, it reports the median of the session medians.
 It lists each session's build last, and warns when the reports come from more
-than one engine version.
+than one engine version. With `--budget SUBJECT` it checks that subject
+against the [budgets](results/2026-12-13/README.md#budgets) instead of
+printing tables. It gives a verdict only on reports of one committed build
+with Frit's limits raised, on one engine version, all from Studio or all from
+live servers, and from one machine where they name it. It exits with 0 when
+every budget it judged is met, 1 when one is exceeded, and 2 when there is no
+verdict, which includes a budget whose sessions overlap.
 
 ```sh
 python3 bench/tools/summarize.py reports/short-1-*.json
