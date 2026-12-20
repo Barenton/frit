@@ -1,0 +1,108 @@
+// Messages of more than three arguments, which the transports keep in a list of their own
+// between decoding and the listeners.
+namespace Wide
+
+enum Kind { Melee, Ranged }
+
+struct Gear { id: u16, label: string(..16) }
+
+type Counts = map<u16, u16>(..8)
+
+event Loadout {
+    from: client,
+    rate: 1000/s,
+    data: (name: string(..24), kind: Kind, gear: Gear, count: u8?, spares: Gear[..8], counts: Counts, part: Instance<BasePart>?, note: string(..8)),
+}
+
+event Equipped {
+    from: server,
+    data: (name: string(..24), kind: Kind, gear: Gear, count: u8?, spares: Gear[..8], counts: Counts, part: Instance<BasePart>?, note: string(..8)),
+}
+
+event Grid {
+    from: client,
+    rate: 1000/s,
+    data: (a: u16, b: u16, c: u16, d: u16, e: u16, f: u16, g: u16, h: u16, i: u16, j: u16, k: u16, l: u16, m: u16, n: u16, o: u16, p: u16),
+}
+
+event GridBack {
+    from: server,
+    data: (a: u16, b: u16, c: u16, d: u16, e: u16, f: u16, g: u16, h: u16, i: u16, j: u16, k: u16, l: u16, m: u16, n: u16, o: u16, p: u16),
+}
+
+event Flags {
+    from: client,
+    rate: 1000/s,
+    data: (a: u16?, b: u16?, c: u16?, d: u16?, e: u16?, f: u16?),
+}
+
+event FlagsBack {
+    from: server,
+    data: (a: u16?, b: u16?, c: u16?, d: u16?, e: u16?, f: u16?),
+}
+
+event Spray {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 1000/s,
+    data: (a: u16, b: u16, c: u16, d: u16),
+}
+
+event SprayBack {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (a: u16, b: u16, c: u16, d: u16),
+}
+
+event Shot {
+    from: client,
+    delivery: unreliable,
+    rate: 1000/s,
+    data: (a: u16, b: u16, c: u16, d: u16),
+}
+
+event ShotBack {
+    from: server,
+    delivery: unreliable,
+    data: (a: u16, b: u16, c: u16, d: u16),
+}
+
+// Over its rate after two in a frame.
+event Limited {
+    from: client,
+    rate: 2/s,
+    data: (part: Instance<BasePart>?, a: u16, b: u16, c: u16),
+}
+
+// Ends in an instance, so that the last value of a packet is one a test can watch.
+event Tail {
+    from: client,
+    rate: 1000/s,
+    data: (a: u16, b: u16, c: u16, part: Instance<BasePart>?),
+}
+
+event TailBack {
+    from: server,
+    data: (a: u16, b: u16, c: u16, part: Instance<BasePart>?),
+}
+
+// One argument, to compare what a wide message allocates with.
+event Tick {
+    from: client,
+    rate: 1000/s,
+    data: (a: u16),
+}
+
+event TickBack {
+    from: server,
+    data: (a: u16),
+}
+
+request Total {
+    from: client,
+    rate: 1000/s,
+    data: (a: u16, b: u16, c: u16, d: u16),
+    returns: u32,
+}

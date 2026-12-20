@@ -81,7 +81,14 @@ arrives once either side has gone. `headless/allowance.luau` queues more for
 forty players without clients than a frame's shared byte allowance can send,
 has players leave around the one the next frame has to start with, and checks
 who each frame serves, in what order, and that a player who left gives their
-queue back to the server's total. All three run under
+queue back to the server's total. `headless/wide.luau` covers messages of more
+than three arguments, which each side decodes into one list it reuses: values
+of every kind, an instance among them, nil in any position, packets either
+side of the list's limits of 64 and 1,024 values, listeners that yield, fail,
+send or connect while a packet is delivered, and refused, rate-limited and
+unheard frames. Weak tables check that no packet's values stay held after it,
+and a packet of 16-argument messages must allocate no more than one of
+one-argument messages. All four run under
 [Lune](https://github.com/lune-org/lune), which `rokit.toml` pins:
 
 ```sh
