@@ -2,7 +2,8 @@
 -- The test build's link between the generated server and client. Both run in one Luau VM
 -- and their packets wait here, in memory, until `Step` delivers them. The transports,
 -- codecs and limits are the generated ones. Only the engine is absent: there are no
--- remotes, one player, and a clock that moves when a test says so.
+-- remotes, one player with a client, players a test speaks for itself, and a clock that
+-- moves when a test says so.
 
 export type Connection = { Connected: boolean, Disconnect: (self: Connection) -> () }
 export type Signal = {
@@ -26,8 +27,22 @@ export type Timer = {
 }
 -- What a spawned function returned, once it has: `n` is 0 until then.
 export type Results = { [number]: any, n: number }
+-- A player with no client of the test build's. The test sends its packets and is handed
+-- what the server sends it.
+export type Joined = {
+	Player: Player,
+	Send: (packet: buffer, references: any?) -> (),
+	SendUnreliable: (packet: buffer) -> (),
+	Leave: () -> (),
+}
+type Received = (packet: buffer, reliable: boolean, references: any?) -> ()
 
-type Channel = { Server: ServerRemote, Client: ClientRemote }
+type Channel = {
+	Server: ServerRemote,
+	Client: ClientRemote,
+	-- Hands the server a packet, as its remote's OnServerEvent would.
+	ToServer: (from: Player, ...any) -> (),
+}
 type Waiter = { Scope: string, Unreliable: boolean, Found: (remote: any) -> () }
 
 -- Left open, so that a test can add what the code under test reads from a player.
@@ -40,6 +55,11 @@ local timers: { Timer } = {}
 local packets: { () -> () } = {}
 local notices: { () -> () } = {}
 local inGame = true
+
+-- The players a test joined, in the order they joined, and what each is handed.
+local joined: { Player } = {}
+local receivers: { [Player]: Received } = {}
+local present: { [Player]: boolean } = {}
 
 -- What the server opened, and whether clients can see it yet.
 local opened: Scope? = nil
@@ -106,7 +126,7 @@ local function copy(packet: buffer): buffer
 	return copied
 end
 
-local function newChannel(): Channel
+local function newChannel(isReliable: boolean): Channel
 	local onServerEvent, fireServerEvent = newSignal()
 	local onClientEvent, fireClientEvent = newSignal()
 	local channel: Channel
@@ -124,10 +144,19 @@ local function newChannel(): Channel
 		packet: buffer,
 		references: any
 	)
-		if recipient ~= player then
-			error("the test build has one player, `Memory.Player`", 2)
+		local receive = receivers[recipient]
+		if recipient ~= player and not receive then
+			error("not a player of the test build's", 2)
 		end
 		local sent = copy(packet)
+		if receive then
+			table.insert(packets, function()
+				if present[recipient] and (reliable == channel or unreliable == channel) then
+					receive(sent, isReliable, references)
+				end
+			end)
+			return
+		end
 		table.insert(packets, function()
 			if arrives() then
 				if references == nil then
@@ -140,6 +169,11 @@ local function newChannel(): Channel
 	end
 	function server.FireAllClients(self: ServerRemote, packet: buffer, references: any)
 		self:FireClient(player, packet, references)
+		for _, other in joined do
+			if present[other] then
+				self:FireClient(other, packet, references)
+			end
+		end
 	end
 	function client.FireServer(_self: ClientRemote, packet: buffer, references: any)
 		local sent = copy(packet)
@@ -153,11 +187,11 @@ local function newChannel(): Channel
 			end
 		end)
 	end
-	channel = { Server = server, Client = client }
+	channel = { Server = server, Client = client, ToServer = fireServerEvent }
 	return channel
 end
 
-local playerAdded = newSignal()
+local playerAdded, firePlayerAdded = newSignal()
 local playerRemoving, firePlayerRemoving = newSignal()
 local serverHeartbeat, fireServerHeartbeat = newSignal()
 local clientHeartbeat, fireClientHeartbeat = newSignal()
@@ -171,8 +205,8 @@ local function open(name: string, withUnreliable: boolean): (Scope, ServerRemote
 		error(`the scope "{opened.Name}" is already open`, 0)
 	end
 	local scope = { Name = name }
-	local first = newChannel()
-	local second = if withUnreliable then newChannel() else nil
+	local first = newChannel(true)
+	local second = if withUnreliable then newChannel(false) else nil
 	opened = scope
 	published = false
 	reliable = first
@@ -226,11 +260,17 @@ local function closeScope(scope: Scope)
 end
 
 local function isPlayer(value: unknown): boolean
-	return (value :: any) == player
+	return (value :: any) == player or receivers[value :: any] ~= nil
 end
 
 local function getPlayers(): { Player }
-	return if inGame then { player } else {}
+	local players: { Player } = if inGame then { player } else {}
+	for _, other in joined do
+		if present[other] then
+			table.insert(players, other)
+		end
+	end
+	return players
 end
 
 local function await(scopeName: string, isUnreliable: boolean, found: (remote: any) -> ())
@@ -377,12 +417,58 @@ local function leave()
 	end
 end
 
+-- Sends what a client of `from` would, to arrive in the next frame while it is still in the
+-- game and the channel is still open.
+local function sendFrom(from: Player, channel: Channel?, packet: buffer, references: any?)
+	if not channel then
+		error("the server has no remote of that kind open", 3)
+	end
+	local sent = copy(packet)
+	table.insert(packets, function()
+		if present[from] and (reliable == channel or unreliable == channel) then
+			if references == nil then
+				channel.ToServer(from, sent)
+			else
+				channel.ToServer(from, sent, references)
+			end
+		end
+	end)
+end
+
+-- Brings in a player that the test speaks for. `receive` is called with each packet the
+-- server sends it, in the frame the packet arrives.
+local function addPlayer(receive: Received): Joined
+	local number = #joined + 2
+	local joining = ({ Name = `Player{number}`, UserId = number } :: any) :: Player
+	table.insert(joined, joining)
+	receivers[joining] = receive
+	present[joining] = true
+	firePlayerAdded(joining)
+	local handle: Joined = {
+		Player = joining,
+		Send = function(packet: buffer, references: any?)
+			sendFrom(joining, reliable, packet, references)
+		end,
+		SendUnreliable = function(packet: buffer)
+			sendFrom(joining, unreliable, packet, nil)
+		end,
+		Leave = function()
+			if present[joining] then
+				present[joining] = false
+				firePlayerRemoving(joining)
+			end
+		end,
+	}
+	return handle
+end
+
 return table.freeze({
 	Player = player,
 	Step = step,
 	Settle = settle,
 	Spawn = spawn,
 	Leave = leave,
+	AddPlayer = addPlayer,
 	Clock = clock,
 	Server = table.freeze({
 		Clock = clock,

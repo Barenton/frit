@@ -63,6 +63,7 @@ these in its place.
 | `Memory.Settle()` | Runs frames without moving the clock until one passes with nothing to deliver. |
 | `Memory.Spawn(callback, ...): Results` | Calls a function that may yield, such as `StartAsync` or `CallAsync`. The table it returns holds what the function returned once it has, and `n` is 0 until then. An error it throws after it has waited is thrown by the `Step` or `Settle` it happened in, once the frame is over. |
 | `Memory.Leave()` | Takes the player out of the game, as the server sees a disconnect. |
+| `Memory.AddPlayer(receive): Joined` | Brings in another player, which has no client: the test speaks for it. `receive(packet, reliable, references)` is called with each packet the server sends it, in the frame it arrives. `Joined.Player` is the player, `Joined.Send(packet, references?)` and `Joined.SendUnreliable(packet)` send raw packets that arrive in the next frame, and `Joined.Leave()` takes it out of the game. Its handshake and everything else it sends are the test's to write, in the [wire format](spec/wire.md). |
 | `Memory.Clock(): number` | The clock, in seconds. It starts at 0. |
 
 Time is the test's: a request's timeout, the client's startup deadline and
@@ -73,8 +74,9 @@ back to stay inside the [packet budget](spec/runtime.md#batching-and-flushing).
 
 ## What it is not
 
-- One server, one client and one player. A test of `FireList` or
-  `Network.Except` against several players needs Studio.
+- One server and one client. Players added with `Memory.AddPlayer` have no
+  client, so what they are sent arrives as bytes, and a test of `FireList` or
+  `Network.Except` that reads the values needs Studio.
 - An unreliable packet always arrives, and in order.
 - The two sides share one copy of the shared modules, where a game has one on
   each machine. What both sides report with `warn` therefore comes out
