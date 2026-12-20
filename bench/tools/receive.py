@@ -53,7 +53,8 @@ def handler_for(directory):
 
 
 def main(arguments):
-    if not 1 <= len(arguments) <= 2:
+    # An option, such as --help, is never taken for a directory to create.
+    if not 1 <= len(arguments) <= 2 or arguments[0].startswith("-"):
         sys.exit(__doc__)
     directory = pathlib.Path(arguments[0])
     directory.mkdir(parents=True, exist_ok=True)
