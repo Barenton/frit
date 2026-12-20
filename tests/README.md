@@ -120,7 +120,7 @@ failures. A run takes about a minute.
 The lifecycle cases cannot reach every race. The server's flush stops early
 for the frame only when its shared byte allowance runs out, which takes more
 recipients than Studio can run, so a player leaving in the middle of one is
-not tested.
+tested headless instead, in `headless/allowance.luau`.
 
 The server script runs the cases in `studio/src/server/Cases`. A client does
 nothing on its own: it answers the steps the server asks for, which are in
