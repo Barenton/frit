@@ -472,8 +472,9 @@ for _, case in exactCases do
 end
 
 -- The last in line is left out, and between that frame's flush and the next frame it leaves and
--- two others get ready. The turn goes round to the first in line, not to who took the place, and
--- not when the game flushes again in the frame either.
+-- two others get ready. The turn goes round to the first in line, not to who took the place. If
+-- the game flushes again in the frame, that leaves out the first who joined, and everyone before
+-- it has been served in the frame, so the turn is its own.
 local tickId: number? = nil
 for id, message in Protocol.Messages do
 	if message.Name == "Wide.Tick" then
@@ -508,7 +509,7 @@ for _, flushAgain in { false, true } do
 	for index = 1, SERVED do
 		queueExactly(line[index], 1)
 	end
-	frame(line[1])
+	frame(if flushAgain then newcomers[1] else line[1])
 end
 print("pass: players who join do not take the turn that went round to the first")
 
@@ -565,25 +566,29 @@ check(refused[late.Player] == "QueueFull", `FireAll had room for {nameOf(late)}`
 print("pass: FireAll goes by who got ready first")
 
 -- What the shared allowance has left is little for the next in line, which leaves. A second flush
--- in the frame sends it to the one after, whose own allowance in the next frame is whole.
-line = replaceEveryone(SERVED + 2)
-for index = 1, SERVED - 1 do
+-- in the frame sends it to the one after. That settles the turn again: the next frame starts with
+-- the last in line, which the rest was too little for, and not with those just before it.
+line = replaceEveryone(2 * SERVED + 2)
+for index = 1, SERVED do
+	reply(line[index], if index == SERVED then REPLIES - 1 else REPLIES)
+	for _ = 1, STOCKS do
+		queue(line[index])
+	end
+end
+local blocked, following, final = line[SERVED + 1], line[SERVED + 2], line[2 * SERVED + 2]
+queue(blocked)
+reply(following, 1)
+queue(final)
+Memory.Step(FRAME_SECONDS)
+check(pending(blocked) == 1, `{nameOf(blocked)} was not left out`)
+leave(blocked)
+Server.Flush()
+for index = SERVED + 2, 2 * SERVED + 1 do
 	queueExactly(line[index], 1)
 end
-reply(line[SERVED], REPLIES - 1)
-for _ = 1, STOCKS do
-	queue(line[SERVED])
-end
-queue(line[SERVED + 1])
-local following = line[SERVED + 2]
-reply(following, 1)
-Memory.Step(FRAME_SECONDS)
-check(pending(line[SERVED + 1]) == 1, `{nameOf(line[SERVED + 1])} was not left out`)
-leave(line[SERVED + 1])
-Server.Flush()
-queueExactly(following, 1)
 Memory.Step(FRAME_SECONDS)
 check(pending(following) == 0, `the second flush sent {nameOf(following)} nothing`)
+check(pending(final) == 0, `{nameOf(final)} was left out twice`)
 print("pass: a second flush uses what is left when the one it was too little for leaves")
 
 -- A small queue first leaves the last one served less of the shared allowance than its own, but

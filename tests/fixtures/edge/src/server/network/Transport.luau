@@ -156,9 +156,6 @@ local readySessions: { Session } = {}
 -- before that one.
 local flushLine: { Session } = {}
 local flushCursor = 1
--- Whether the shared allowance has left a recipient out in this frame, which settles whose turn
--- is first in the next.
-local turnSettled = false
 local flushing = false
 -- Batched unreliable messages for every player that is ready when they are sent.
 local sharedBatch = Batch.new(BATCH_BYTES, false)
@@ -898,9 +895,7 @@ local function flush()
 	end
 	local count = #flushLine
 	local index = flushCursor
-	if not turnSettled then
-		flushCursor = 1
-	end
+	flushCursor = 1
 	for _ = 1, count do
 		local session = flushLine[index]
 		local outbox = session.Outbox
@@ -924,13 +919,10 @@ local function flush()
 				end
 			end
 			-- A message that its recipient's own allowance still holds was stopped by the shared
-			-- one: this recipient was left out, and the next frame starts with it, unless an
-			-- earlier flush in this frame left out another.
+			-- one: this recipient was left out, and the next flush starts with it. Another one in
+			-- the same frame stops there again, unless the recipient has left.
 			if outbox.Messages > 0 and Outbox.NextBytes(outbox) <= session.FrameBytes then
-				if not turnSettled then
-					flushCursor = index
-					turnSettled = true
-				end
+				flushCursor = index
 				break
 			end
 		end
@@ -941,7 +933,6 @@ end
 
 local function onHeartbeat()
 	frameBytesLeft = FRAME_BYTES_TOTAL
-	turnSettled = false
 	for _, session in readySessions do
 		session.FrameBytes = FRAME_BYTES_PER_RECIPIENT
 	end
@@ -972,7 +963,6 @@ local function close()
 	table.clear(readySessions)
 	table.clear(flushLine)
 	flushCursor = 1
-	turnSettled = false
 	totalQueueBytes = 0
 	totalQueueMessages = 0
 	pendingSession = nil
