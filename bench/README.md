@@ -222,6 +222,25 @@ python3 bench/tools/receive.py reports
 ```
 
 Studio reaches it at `localhost` from Windows when it runs under WSL too.
+
+Studio runs each multiplayer test in processes of its own and does not always
+end them. One that is left behind keeps using part of a core with no sign of
+it in Studio, and slows every session after it: eleven of them once made both
+subjects 35 to 63% slower. `tools/idle.py` lists the test processes that are
+running and measures how busy the machine is. Run it before the first session
+and after each one, with `--wait` so that the session's own processes have
+time to end:
+
+```sh
+python3 bench/tools/idle.py --wait 60
+```
+
+It exits with 1, and says why, when a test process is still running, when
+Studio's editors use a core or more between them, or when everything else uses
+half of one. It ends nothing: stop a leftover process yourself once you know
+which session it came from. It checks Studio on Windows and has been run
+from WSL. Run on Windows itself, it calls PowerShell the same way, untested.
+
 Sessions that are compared have to run in turn, and a script can start them
 one after another, from the command bar or from any tool that runs Luau in
 Studio's edit mode. The first argument is the number of clients again. This

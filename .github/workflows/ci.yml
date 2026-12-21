@@ -87,6 +87,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: python3 bench/tools/test_package.py
+      - run: python3 bench/tools/test_idle.py
 
   rust:
     needs: gate
