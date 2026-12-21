@@ -442,6 +442,12 @@ class Budget(unittest.TestCase):
             for time in (0, 5e-324, 0.004):
                 evidence.is_pooled(pooled | {field: time}, [close, others])
         self.assertTrue(evidence.is_pooled(pooled, [close, others]))
+        # With a total as far below its least as is accepted, which leaves the seven at 0.
+        lowest = summary_of([0] * 7 + [0.004] * 8)
+        lowest["Total"] *= 1 - evidence.ROUNDING
+        lowest["Mean"] = lowest["Total"] / lowest["Count"]
+        self.assertEqual(evidence.summary_problems(lowest, "Latency"), [])
+        self.assertEqual(evidence.counts_around(lowest, 5e-324), (7, 7))
 
     def test_a_subject_has_the_handlers_it_is_known_to_have(self):
         raw = session("Raw")

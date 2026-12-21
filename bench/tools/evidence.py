@@ -165,7 +165,8 @@ def counts_around(summary, time):
         before, least = rank, known
     rest = summary["Total"] - sum(times.values())
     spare = summary["Total"] * ROUNDING
-    over = rest - sum(count * low for count, low, _ in between) + spare
+    # A total may be a rounding below the least its times add up to.
+    over = max(0, rest - sum(count * low for count, low, _ in between) + spare)
     under = sum(count * high for count, _, high in between) - rest + spare
     for count, low, high in between:
         if high < time:
