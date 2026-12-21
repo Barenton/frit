@@ -203,10 +203,31 @@ turn, median server time a packet in µs, with each session's median:
 | 8 | 6.81 (6.70 to 7.05) | 7.18 (6.74 to 7.19) |
 
 Clients took the same time before and after, 15.9 µs a frame with 4 and
-19.5 to 19.6 with 8. With 8 clients the sessions overlap, as did three of
-the version that kept the count in a loop local (7.16 against 6.93), so a
-difference there is not established. Both leaned the same way, and more
-sessions would settle it.
+19.5 to 19.6 with 8. With 8 clients the three sessions leaned toward the
+change, so seven more pairs were run, taking turns to go first. Over the ten
+pairs the server took 0.7% longer after the change (95% confidence interval
+-2.7% to +4.2%, p = 0.66 in a paired t test and 0.77 in the signed-rank
+test) and clients 0.7% (-1.3% to +2.6%). No cost to messages of up to three
+arguments is established, and one above about 4% is unlikely. Sessions of one
+build differ by about 2%.
+
+`bench/wide/studio/` times both versions in one Studio session, over real
+remotes, taking turns in each round. Three sessions of five rounds, packets of
+32 messages, change in time a message as the mean of the sessions' medians:
+
+| Arguments | To the server | Batched | To a client | Batched |
+| --- | --- | --- | --- | --- |
+| 1 | -0.1% | +1.0% | +0.2% | -1.0% |
+| 3 | +0.6% | +0.7% | +0.5% | -0.9% |
+| 4 | -8.9% | -7.1% | -11.0% | -9.2% |
+| 8 | -10.1% | -10.9% | -15.2% | -15.6% |
+| 16 | -14.0% | -12.0% | -17.0% | -17.3% |
+
+From 4 arguments up every round was faster, and a reliable message of 16
+arguments to a client took 631 ns against 766. Up to three arguments every
+confidence interval holds 0. A packet of one 8-argument message took 10.7%
+less on the server and 11.7% less on a client, and one of a single argument
+took the same.
 
 ## Tried and left out
 
