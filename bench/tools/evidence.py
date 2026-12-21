@@ -18,6 +18,8 @@ PROFILES = {"Smoke": (3, 1), "Short": (15, 3), "Baseline": (60, 5)}
 # A client that leaves takes its counters with it, so these workloads' totals do not close, and
 # one that joins at the end has measured nothing yet.
 CHURN_WORKLOADS = {"JoinLeave"}
+# From each client, as in src/shared/Workloads.luau.
+MALFORMED_PER_SECOND = 60
 MALFORMED_WORKLOADS = {"Malformed/Random", "Malformed/Truncated"}
 _MIXED = {
     "SmallCommand": 10, "Movement": 50 * 20, "Input": 60, "Inventory": 1, "ChatToServer": 1,
@@ -142,6 +144,29 @@ def number_problems(value, fields, path, problem_of=number_problem):
     ]
 
 
+def ranks_of(count):
+    """Which of so many times, from the shortest, are the median, P95 and P99."""
+    return [max(1, math.ceil(share * count)) for share in (0.5, 0.95, 0.99)]
+
+
+def is_pooled(everything, summaries):
+    """Whether the times in a summary can be those of all the others together."""
+    summaries = [summary for summary in summaries if summary["Count"]]
+    for rank, field in zip(ranks_of(everything["Count"]), ("Median", "P95", "P99")):
+        time = everything[field]
+        shorter = at_most = 0
+        for summary in summaries:
+            count = summary["Count"]
+            known = [*zip(ranks_of(count), (summary["Median"], summary["P95"], summary["P99"])),
+                     (count, summary["Max"])]
+            # Surely shorter than it, and those that can be as short.
+            shorter += max((at for at, value in known if value < time), default=0)
+            at_most += min((at - 1 for at, value in known if value > time), default=count)
+        if not shorter < rank <= at_most:
+            return False
+    return True
+
+
 def summary_problems(summary, path):
     """What is wrong with the summary of a set of times."""
     problems = number_problems(summary, SUMMARY_FIELDS, path)
@@ -154,9 +179,15 @@ def summary_problems(summary, path):
         problems.append(f"{path}.Total is not its count times its mean")
     if not median <= p95 <= p99 <= most or mean > most * (1 + ROUNDING):
         problems.append(f"{path} is not in order")
-    elif count:
+    elif not count:
+        if most:
+            problems.append(f"{path} has times of nothing")
+    else:
         # The harness takes the time at each rank, so as many are at least and at most as long.
-        ranks = [max(1, math.ceil(share * count)) for share in (0.5, 0.95, 0.99)]
+        ranks = ranks_of(count)
+        at = zip([*ranks, count], (median, p95, p99, most))
+        if len(set(at)) != len({*ranks, count}):
+            problems.append(f"{path} has two times for one rank")
         steps = [b - a for a, b in zip([0, *ranks], [*ranks, count])]
         times = (0, median, p95, p99, most)
         least = sum(time * step for time, step in zip(times, steps)) + most
@@ -219,6 +250,27 @@ def work_problems(run, messages, seconds):
             problems.append(
                 f"{offered} {name} were offered in all, not {each} for each client"
             )
+        elif any(client["Delivered"][name] > each for client in run["ClientSides"]):
+            problems.append(f"a client got more {name} than the {each} it was sent")
+    malformed = MALFORMED_PER_SECOND * seconds if run["Workload"] in MALFORMED_WORKLOADS else 0
+    if run["Server"]["MalformedSent"] or any(
+        client["MalformedSent"] != malformed for client in run["ClientSides"]
+    ):
+        problems.append(f"each client did not send {malformed} malformed buffers")
+    return problems
+
+
+def churn_problems(run):
+    """What cannot be of the clients that came and went."""
+    churn = run["Churn"]
+    problems = []
+    if churn["ClientsAtEnd"] != run["Clients"] + churn["Joined"] - churn["Left"]:
+        problems.append("Churn.ClientsAtEnd is not who was there, joined and left")
+    if churn["JoinsRefused"] > churn["JoinsRequested"]:
+        problems.append("Churn.JoinsRefused is more than were requested")
+    if any(client["Send"]["Count"] != client["Receive"]["Count"] or
+           client["Send"]["Count"] > run["Ticks"] for client in run["ClientSides"]):
+        problems.append("a client timed other ticks than it ran")
     return problems
 
 
@@ -243,6 +295,7 @@ def latency_problems(run, messages, churning):
     if everything["Count"] != sum(summary["Count"] for summary in summaries) or (
         everything["Max"] != max((summary["Max"] for summary in summaries), default=0)
         or not math.isclose(everything["Total"], total, rel_tol=ROUNDING)
+        or everything["Count"] and not is_pooled(everything, summaries)
     ):
         problems.append("LatencyAll is not that of its messages")
     # Only reliable messages are timed, and none while clients come and go or when what
@@ -296,8 +349,18 @@ def run_problems(run, report):
         problems.append("a side measured for less than the time its ticks take")
     if run["Clients"] < 1:
         problems.append("it ran without clients")
+    everyone = [server, *clients]
+    if any(side["ListenersOutside"] for side in everyone):
+        problems.append("listeners ran outside the timed handler")
+    if any(side["Unmatched"] for side in everyone):
+        problems.append("timing edges did not pair up")
+    # A decoder that throws at a malformed buffer is what those workloads look for.
+    if run["Workload"] not in MALFORMED_WORKLOADS and any(
+        side["ScriptErrors"] for side in everyone
+    ):
+        problems.append("a script had an error")
     if churning:
-        return problems
+        return problems or churn_problems(run)
     if run["Clients"] != report["Clients"]:
         problems.append(f"ran with {run['Clients']} clients, not {report['Clients']}")
     if len(clients) != report["Clients"]:
@@ -419,6 +482,8 @@ def outline_problems(report):
         elif is_skip(run):
             if not isinstance(run["Skipped"], str):
                 problems.append(f"Runs.{index}.Skipped is {shown(run['Skipped'])}")
+            if set(run) != {"Workload", "Skipped"}:
+                problems.append(f"Runs.{index} was skipped and holds measurements")
         elif not is_whole(run.get("Repeat")) or not is_whole(run.get("Clients")):
             problems.append(f"Runs.{index} does not say its repeat and clients")
         elif not isinstance(run.get("Problems"), list) or not all(

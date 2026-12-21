@@ -160,7 +160,7 @@ instance of that class. `generate.sh` adds the one line to the generated
 server transport that makes it ask [Handover](src/shared/Handover.luau)
 instead of `Instance`. Nothing else in Frit's output is changed. Every listener checks that it was called between the
 two, and every first handler checks that the last one closed the bracket
-before. A run where either check fails is reported as invalid. In this Studio
+before. A run where either check fails is left out. In this Studio
 version the engine runs the most recently connected handler first.
 
 Raw remotes have no handler of their own to time. Their decoding happens
@@ -308,16 +308,18 @@ with Frit's limits raised, with one engine version on the servers and one on
 the clients, all from Studio or all from live servers, and from one machine
 where they name it, and none where a host check beside a report found the
 machine busy or was not made. Every report given has to hold a complete
-session, also those of other subjects and workloads. Both subjects need sessions at every client
-count either was measured at, of the `Short` or `Baseline` profile, with no
-repeat missing or left out, and every message has to arrive whole in at least
-one repeat of each, or its checksum was never compared. It exits with 0 when
+session, also those of other subjects and workloads. Both subjects need
+sessions at every client count either was measured at, of the `Short` or
+`Baseline` profile, with no repeat missing or left out, and every message has
+to arrive whole in at least one repeat of each, or its checksum was never
+compared. It exits with 0 when
 every budget is met, 1 when one is exceeded, and 2 when there is no verdict,
 which includes a budget whose sessions overlap at any client count, even when
 another budget is exceeded.
 
 A report is never changed, whatever is wrong with it. One with measurements
 that are missing, negative, infinite, not a number or at odds with each other
+or with the workload, or with a script error outside the malformed workloads,
 is kept to find out why, and marked as not to be evaluated: `receive.py` says
 so when it arrives, `summarize.py` lists what it leaves out and gives no
 verdict, and `package.py` lists it under `Invalid` in the manifest. The rules

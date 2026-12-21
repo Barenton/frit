@@ -7,6 +7,7 @@ import copy
 import io
 import itertools
 import json
+import math
 import os
 import pathlib
 import re
@@ -42,11 +43,19 @@ def side(seconds):
     }
 
 
+def summary_of(values):
+    """As src/shared/Samples.luau makes it."""
+    ordered, count = sorted(values), len(values)
+    median, p95, p99 = (ordered[max(1, math.ceil(share * count)) - 1]
+                        for share in (0.5, 0.95, 0.99))
+    return {"Count": count, "Total": sum(ordered), "Mean": sum(ordered) / count,
+            "Median": median, "P95": p95, "P99": p99, "Max": ordered[-1]}
+
+
 def latency(count):
     if count == 0:
         return dict.fromkeys(evidence.SUMMARY_FIELDS, 0)
-    return {"Count": count, "Total": count * 0.004, "Mean": 0.004, "Median": 0.004,
-            "P95": 0.005, "P99": 0.006, "Max": 0.01}
+    return summary_of([0.004] * count)
 
 
 def add_up(run):
@@ -95,8 +104,11 @@ def session(subject, clients=1, seconds=10e-6, workload="Mixed"):
             if reliable and sent and workload != "JoinLeave":
                 run["Latency"][name] = latency(sent * clients)
         run["LatencyAll"] = latency(sum(each["Count"] for each in run["Latency"].values()))
+        for client in run["ClientSides"]:
+            if workload in evidence.MALFORMED_WORKLOADS:
+                client["MalformedSent"] = 900
         if workload == "JoinLeave":
-            run["Churn"] = dict.fromkeys(evidence.CHURN_FIELDS, 2)
+            run["Churn"] = dict.fromkeys(evidence.CHURN_FIELDS, 2) | {"ClientsAtEnd": clients}
         add_up(run)
         runs.append(run)
     return {
@@ -285,9 +297,26 @@ class Budget(unittest.TestCase):
         def of_another_message(run):
             run["Latency"]["Movement"] = run["Latency"].pop("SmallCommand")
 
-        def of_twice_the_time(run):
-            run["LatencyAll"].update(Total=run["LatencyAll"]["Total"] * 1.1,
-                                     Mean=run["LatencyAll"]["Mean"] * 1.1)
+        def of_a_longer_time(run):
+            values = [0.001] * 70 + [0.004] * 80
+            run["Latency"]["SmallCommand"] = summary_of(values)
+            pooled = summary_of([0.004] * 45 + values)
+            total = pooled["Total"] + 0.01
+            run["LatencyAll"] = pooled | {"Total": total, "Mean": total / 195}
+
+        def with_two_times_for_one_rank(run):
+            values = [0.004] * 14 + [0.01]
+            run["Latency"]["Inventory"] = summary_of(values) | {"P95": 0.005, "P99": 0.006}
+            run["LatencyAll"] = summary_of([0.004] * 180 + values)
+
+        def with_another_p99(run):
+            # The two of 10 ms are the longest of 195, of which P99 is the 194th.
+            values = [0.001] * 4 + [0.004] * 144 + [0.01] * 2
+            run["Latency"]["SmallCommand"] = summary_of(values)
+            run["LatencyAll"] = summary_of([0.004] * 45 + values)
+            self.assertEqual(run["LatencyAll"]["P99"], 0.01)
+            self.assertEqual(evidence.latency_problems(run, session("Frit")["Messages"], False), [])
+            run["LatencyAll"]["P99"] = 0.004
 
         def sent_by_the_server(run):
             run["Server"]["Offered"]["Input"] = 900
@@ -314,13 +343,22 @@ class Budget(unittest.TestCase):
             "Offered.Input is of the side that does not have it": sent_by_the_server,
             "Server.Delivered.Chat is of no declared message":
                 lambda run: run["Server"]["Delivered"].update(Chat=1),
+            "Latency.Inventory has two times for one rank": with_two_times_for_one_rank,
+            "LatencyAll has times of nothing": lambda run: run.update(
+                LatencyAll=latency(0) | {"Max": 1}),
+            "LatencyAll is not that of its": of_a_longer_time,
+            "LatencyAll is not that of its messages": with_another_p99,
+            "a script had an error": lambda run: run["Server"].update(ScriptErrors=1),
+            "listeners ran outside": lambda run: run["Server"].update(ListenersOutside=1),
+            "timing edges did not pair up": lambda run: run["Server"].update(Unmatched=1),
+            "each client did not send 0 malformed": lambda run: run["Server"].update(
+                MalformedSent=1),
             "a side of Frit got no packets": lambda run: run["Server"].update(
                 Packets=0, BufferBytes=0, MaxPacketBytes=0),
             "Server.HandlerOrder is garbage":
                 lambda run: run["Server"].update(HandlerOrder="garbage"),
             "3600 ticks were measured, not 900": lambda run: run.update(Ticks=3600),
             "Latency.SmallCommand is of 0 messages, not": without_latency,
-            "LatencyAll is not that of its messages": of_twice_the_time,
             "Server.Delivered.Input is 899.5": fewer_whole,
             "Totals.SmallCommand.Delivered is not that of its sides":
                 lambda run: run["Server"]["Delivered"].update(SmallCommand=0),
@@ -338,11 +376,30 @@ class Budget(unittest.TestCase):
 
     def test_clients_that_got_different_messages_did_not_do_the_same_work(self):
         reports = sessions(2)
-        first, second = reports[0]["Runs"][0]["ClientSides"]
+        run = reports[0]["Runs"][0]
         for field in ("Delivered", "Digest"):
-            second[field]["Inventory"] += first[field]["Inventory"]
-            first[field]["Inventory"] = 0
+            run["ClientSides"][0][field]["Inventory"] = 0
+        add_up(run)
+        run["Latency"]["Inventory"] = latency(15)
+        run["LatencyAll"] = latency(run["LatencyAll"]["Count"] - 15)
         self.refused(reports, "the clients of Frit did not get as many Inventory")
+
+    def test_a_client_gets_no_more_than_it_was_sent(self):
+        reports = sessions(2)
+        for client, count in zip(reports[0]["Runs"][0]["ClientSides"], (30000, 0)):
+            client["Delivered"]["Movement"] = count
+        self.refused(reports, "a client got more Movement than the 15000 it was sent")
+
+    def test_a_faulty_run_of_another_workload_counts(self):
+        report = session("Frit", workload="Malformed/Random")
+        report["Runs"][0]["Server"]["ScriptErrors"] = 1
+        self.assertEqual(self.judge(sessions() + [report])[0], 0)
+        report["Runs"][0]["ClientSides"][0]["MalformedSent"] = 0
+        self.refused(sessions() + [report], "each client did not send 900 malformed buffers")
+        report["Runs"] = [
+            {"Workload": "Malformed/Random", "Skipped": "no decoder", "Problems": ["cut"]}
+        ]
+        self.refused(sessions() + [report], "was skipped and holds measurements")
 
     def test_a_session_of_a_shorter_profile_is_not_one_of_a_longer(self):
         reports = sessions()
@@ -401,6 +458,10 @@ class Budget(unittest.TestCase):
             (lambda run: run.update(Clients=0), "it ran without clients"),
             (lambda run: run["Server"].update(Send=times(0) | {"Count": 1}), "time every tick"),
             (lambda run: run["Churn"].pop("Left"), "Churn.Left is missing"),
+            (lambda run: run["Churn"].update(Left=99), "is not who was there, joined and left"),
+            (lambda run: run["Churn"].update(JoinsRefused=3), "more than were requested"),
+            (lambda run: run["ClientSides"][0].update(Send=times(0) | {"Count": 1}),
+             "a client timed other ticks than it ran"),
             (lambda run: run.pop("Churn"), "Churn.ClientsAtEnd is missing"),
         ):
             with self.subTest(why):
@@ -688,6 +749,7 @@ class Budget(unittest.TestCase):
         # After clients come and go, a repeat can start with fewer.
         churned = copy.deepcopy(session("Frit", 1, workload="JoinLeave"))
         churned["Runs"][1]["Clients"] = 7
+        churned["Runs"][1]["Churn"]["ClientsAtEnd"] = 7
         churned["Runs"][2]["ClientSides"][0]["MeasureSeconds"] = 0
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

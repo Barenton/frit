@@ -22,7 +22,6 @@ Reports are checked before they are used:
   and delivered them: every reliable message, and at least 99% of the unreliable ones. Where
   all of a message arrived, its checksum has to be the same too. Otherwise its cells read
   "unequal". A checksum over a part of the messages says nothing, so it is not compared.
-- Receive times read "invalid" where the timed handler did not bracket the subject's own.
 
 Reports that do not declare the same messages are refused, and so are two that hold the same run.
 
@@ -114,15 +113,6 @@ def all_runs(sessions):
     return [run for session in sessions for run in session]
 
 
-def receive_problem(run):
-    """Why the receive time of a run cannot be trusted, or None."""
-    if any(side["ListenersOutside"] for side in sides(run)):
-        return "listeners ran outside the timed handler"
-    if any(side["Unmatched"] for side in sides(run)):
-        return "timing edges did not pair up"
-    return None
-
-
 def ticks_per_second(side):
     seconds = side["MeasureSeconds"]
     return side["Send"]["Count"] / seconds if seconds else None
@@ -176,8 +166,6 @@ def metric(extract, digits=1, bracketed=False):
     def cell(sessions, has_brackets):
         if bracketed and not has_brackets:
             return "n/a"
-        if bracketed and any(receive_problem(run) for run in all_runs(sessions)):
-            return "invalid"
         per_session = [
             [value for value in map(extract, session) if value is not None] for session in sessions
         ]
@@ -571,14 +559,6 @@ def main(paths):
     print_load_times(subjects, load_times)
     print_churn(subjects, sessions)
 
-    invalid = sorted(
-        {
-            f"{name}, {subject}: {problem}"
-            for (name, subject), group in sessions.items()
-            for run in all_runs(group)
-            if (problem := receive_problem(run))
-        }
-    )
     slow = sorted(
         f"{name}, {subject}, repeat {run['Repeat']}: {rate:.1f} server ticks per second"
         for (name, subject), group in sessions.items()
@@ -593,7 +573,6 @@ def main(paths):
             for reason in reasons
         ),
     )
-    print_list("Invalid receive times", invalid)
     print_list("Left out", sorted(excluded))
     print_list("Server below 57 ticks per second", slow)
     print_list(
@@ -763,8 +742,6 @@ def judge_budget(subject, paths):
                 problems.append(f"the receive time of {tool} is not measured")
             if (BUDGET_WORKLOAD, name) in unequal:
                 problems.append(f"{tool} did not do the same work")
-            if any(receive_problem(run) for run in all_runs(group)):
-                problems.append(f"{tool} has invalid receive times")
         if problems:
             print("Not compared: " + "; ".join(problems) + ".\n")
             undecided = True
