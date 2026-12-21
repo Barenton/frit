@@ -304,6 +304,33 @@ The numbers are Lune's and this machine's, not the engine's. Compare two
 revisions by running each in turn on an idle machine, three times or more,
 and count only differences whose ranges do not overlap.
 
+`wide/studio/` runs the same schema in Studio, over real remotes, and compares
+two builds of it in one session: Base, compiled by Frit at a revision, and
+Head, compiled by the working tree. Only Frit takes part.
+
+```sh
+sh bench/wide/studio.sh main frit-wide.rbxl
+```
+
+```lua
+game:GetService("StudioTestService"):ExecuteMultiplayerTestAsync(1, {
+	WideBench = true,
+	Rounds = 5, -- the default
+	Frames = 60, -- measured frames a case, the default
+	ResultsUrl = "http://localhost:8765/wide", -- optional
+})
+```
+
+Each round runs every case on both builds, Base first in odd rounds and Head
+first in even ones, so that a round is a pair measured under the same
+conditions. A case is sent for 10 frames to warm up and then for `Frames`
+frames, one packet a frame (two for 32 batched messages of 16 arguments).
+Receive time is taken the way the harness takes it, with handlers connected
+before and after the build's own, and each frame gives one sample per message.
+The report has every round's median for each case and build, and for each
+case the medians over rounds and the change in each round. Messages of up to
+three arguments and packets of one message are there as controls.
+
 ## Engine checks
 
 `Subject = "Probes"` runs checks of engine behavior that the specification

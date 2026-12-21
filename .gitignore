@@ -1,5 +1,6 @@
 /target/
 /bench/generated/
+/bench/wide/studio/generated/
 /tests/fixtures/scale/src/
 /tests/fixtures/scale/network/frit.lock
 /tests/fixtures/scale/network/frit.manifest.json

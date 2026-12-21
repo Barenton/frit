@@ -1,0 +1,71 @@
+{
+	"name": "frit-wide",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"Bench": {
+				"$path": "../../src/shared"
+			},
+			"WideBench": {
+				"$className": "Folder",
+				"Builds": {
+					"$path": "generated/Builds.luau"
+				},
+				"Cases": {
+					"$path": "Cases.luau"
+				},
+				"Meter": {
+					"$path": "Meter.luau"
+				},
+				"BaseClient": {
+					"$path": "generated/base/client"
+				},
+				"BaseShared": {
+					"$path": "generated/base/shared"
+				},
+				"HeadClient": {
+					"$path": "generated/head/client"
+				},
+				"HeadShared": {
+					"$path": "generated/head/shared"
+				}
+			}
+		},
+		"ServerScriptService": {
+			"WideBench": {
+				"$className": "Folder",
+				"Server": {
+					"$path": "Server.server.luau"
+				},
+				"Base": {
+					"$path": "generated/base/server"
+				},
+				"Head": {
+					"$path": "generated/head/server"
+				}
+			}
+		},
+		"StarterPlayer": {
+			"StarterPlayerScripts": {
+				"WideBench": {
+					"$path": "Client.client.luau"
+				}
+			}
+		},
+		"HttpService": {
+			"$properties": {
+				"HttpEnabled": true
+			}
+		},
+		"Players": {
+			"$properties": {
+				"CharacterAutoLoads": false
+			}
+		},
+		"Workspace": {
+			"$properties": {
+				"SignalBehavior": "Deferred"
+			}
+		}
+	}
+}

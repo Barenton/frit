@@ -1,0 +1,25 @@
+# The Head build of the Studio wide-message benchmark. `studio.sh` copies the schema here
+# and compiles it with this working tree's Frit.
+entry = "generated/head/wide.frit"
+manifest = "generated/head/frit.manifest.json"
+
+[output]
+shared = "generated/head/shared"
+server = "generated/head/server"
+client = "generated/head/client"
+shared_instance = "ReplicatedStorage.WideBench.HeadShared"
+
+[runtime]
+scope = "WideHead"
+flush = "manual"
+
+[limits]
+frames_to_server = 512
+
+[budgets]
+packets_per_second = 10000
+bytes_per_second = 16777216
+messages_per_second = 100000
+decode_cost_per_second = 16777216
+instance_decode_cost_per_second = 1073741824
+event_rate = 10000
