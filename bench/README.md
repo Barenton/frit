@@ -307,7 +307,8 @@ printing tables. It gives a verdict only on reports of one committed build
 with Frit's limits raised, with one engine version on the servers and one on
 the clients, all from Studio or all from live servers, and from one machine
 where they name it, and none where a host check beside a report found the
-machine busy or could not be made. Both subjects need sessions at every client
+machine busy or was not made. Every report given has to hold a complete
+session, also those of other subjects and workloads. Both subjects need sessions at every client
 count either was measured at, of the `Short` or `Baseline` profile, with no
 repeat missing or left out, and every message has to arrive whole in at least
 one repeat of each, or its checksum was never compared. It exits with 0 when

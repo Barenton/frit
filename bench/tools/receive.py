@@ -39,6 +39,16 @@ CHECK_SECONDS = 10
 CHECK_WAIT_SECONDS = 60
 
 
+def keep_check(directory, name, result):
+    """Keeps a host check, in the place of the one there is, if any."""
+    path = directory / f"{name}{idle.HOST_SUFFIX}"
+    written = path.with_suffix(".tmp")
+    with open(written, "w", encoding="utf-8") as file:
+        json.dump(result, file, indent=2, sort_keys=True)
+        file.write("\n")
+    os.replace(written, path)
+
+
 def check_host(directory, name, check=idle.check):
     """Checks the machine after the session that posted `name` and keeps the result."""
     try:
@@ -46,9 +56,7 @@ def check_host(directory, name, check=idle.check):
     except idle.Unchecked as problem:
         print(f"{name}: {problem}", file=sys.stderr)
         result = idle.unchecked_record()
-    with open(directory / f"{name}{idle.HOST_SUFFIX}", "x", encoding="utf-8") as file:
-        json.dump(result, file, indent=2, sort_keys=True)
-        file.write("\n")
+    keep_check(directory, name, result)
     if result["Idle"]:
         print(f"{name}: the host is idle", file=sys.stderr)
     else:
@@ -94,10 +102,16 @@ def handler_for(directory, checking=False):
                 return self.answer(500, f"{name}: not written: {problem.strerror}")
             try:
                 with file:
+                    # Before the report, which would otherwise have no check until this one is
+                    # made, or for good if this program ends before then.
+                    if checking:
+                        keep_check(directory, name, idle.pending_record())
                     file.write(body)
             except OSError as problem:
                 # Part of a report would keep the whole one from being sent again.
                 path.unlink()
+                if checking:
+                    (directory / f"{name}{idle.HOST_SUFFIX}").unlink(missing_ok=True)
                 return self.answer(500, f"{name}: not written: {problem.strerror}")
             marked = "".join(f"\n  not to be evaluated: {line}" for line in marks(body))
             self.answer(200, f"{name}: {len(body)} bytes{marked}")

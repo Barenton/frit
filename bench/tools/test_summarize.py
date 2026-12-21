@@ -31,12 +31,41 @@ def times(seconds):
 
 def side(seconds):
     """What one side reports: `seconds` in a tick for sending and as much for receiving."""
+    none = dict.fromkeys(summarize.BUDGET_MESSAGES, 0)
     return {
         "Send": times(seconds), "Receive": times(seconds), "HandlerOrder": "ReverseOrder",
         "ListenersOutside": 0, "Unmatched": 0, "MeasureSeconds": 15.0, "Packets": 900,
         "BufferBytes": 9000, "MaxPacketBytes": 70, "MalformedSent": 0, "ScriptErrors": 0,
-        "SendKbps": 20.0, "ReceiveKbps": 2.0, "MemoryStartKb": 1000, "MemoryEndKb": 1100,
+        "MissedTicks": 0, "SendKbps": 20.0, "ReceiveKbps": 2.0, "MemoryStartKb": 1000,
+        "MemoryEndKb": 1100, "Offered": dict(none), "Delivered": dict(none), "Digest": dict(none),
     }
+
+
+def latency(count):
+    return {"Count": count, "Total": count * 0.004, "Mean": 0.004, "Median": 0.004,
+            "P95": 0.005, "P99": 0.006, "Max": 0.01}
+
+
+def add_up(run):
+    """Has a run's totals say what its sides do."""
+    server, clients = [run["Server"]], run["ClientSides"]
+    run["Totals"] = {}
+    for name, (origin, _, _) in summarize.BUDGET_MESSAGES.items():
+        senders, receivers = (server, clients) if origin == "Server" else (clients, server)
+        run["Totals"][name] = {
+            "Offered": sum(side["Offered"][name] for side in senders),
+            "Delivered": sum(side["Delivered"][name] for side in receivers),
+            "Digest": sum(side["Digest"][name] for side in receivers),
+        }
+
+
+def change_message(run, name, **values):
+    """Changes what the one client of a run and its server say of a message."""
+    client, server = run["ClientSides"][0], run["Server"]
+    from_client = summarize.BUDGET_MESSAGES[name][0] == "Client"
+    for field, value in values.items():
+        (client if (field == "Offered") == from_client else server)[field][name] = value
+    add_up(run)
 
 
 def session(subject, clients=1, seconds=10e-6, workload="Mixed"):
@@ -45,26 +74,31 @@ def session(subject, clients=1, seconds=10e-6, workload="Mixed"):
     finish = next(finished)
     for index in range(3):
         taken = seconds * (1 + (finish % 10000 * 3 + index) * 1e-12)
-        totals = {
-            name: {"Offered": rate * 15 * clients, "Delivered": rate * 15 * clients,
-                   "Digest": rate * 7}
-            for name, (_, _, rate) in summarize.BUDGET_MESSAGES.items()
-        }
-        timed = sum(totals[name]["Delivered"]
-                    for name, (_, reliable, _) in summarize.BUDGET_MESSAGES.items() if reliable)
-        runs.append({
+        run = {
             "Workload": workload, "Repeat": index + 1, "Problems": [], "Clients": clients,
             "Ticks": 900, "Server": side(taken),
-            "ClientSides": [side(taken) for _ in range(clients)], "Totals": totals,
-            "LatencyAll": {"Count": timed, "Total": timed * 0.004, "Mean": 0.004,
-                           "Median": 0.004, "P95": 0.008, "P99": 0.009, "Max": 0.01},
-        })
+            "ClientSides": [side(taken) for _ in range(clients)], "Latency": {},
+        }
+        for name, (origin, reliable, rate) in summarize.BUDGET_MESSAGES.items():
+            sent = rate * 15
+            for client in run["ClientSides"]:
+                sender, receiver = client, run["Server"]
+                if origin == "Server":
+                    sender, receiver = receiver, sender
+                sender["Offered"][name] += sent
+                receiver["Delivered"][name] += sent
+                receiver["Digest"][name] += rate * 7
+            if reliable:
+                run["Latency"][name] = latency(sent * clients)
+        run["LatencyAll"] = latency(sum(each["Count"] for each in run["Latency"].values()))
+        add_up(run)
+        runs.append(run)
     return {
         "Subject": subject, "Profile": "Short", "Clients": clients, "Only": workload,
         "FinishedAt": finish,
         "Provenance": {
             "Build": {"Commit": COMMIT, "Changed": False, "Limits": "raised", "Frit": "0.3.0",
-                      "BlinkBlox": "1.6.4"},
+                      "Zap": "0.6.29", "Blink": "0.18.9", "BlinkBlox": "1.6.4"},
             "ServerEngine": ENGINE, "ClientEngines": [ENGINE] * clients, "Studio": True,
         },
         "Messages": {
@@ -126,6 +160,7 @@ class Budget(unittest.TestCase):
                 copied = copy.deepcopy(report)
                 copied["ServerLoadSeconds"] += 0.001 * (index + 1)
                 copied["FinishedAt"] += index + 1
+                copied["Runs"][0]["Server"]["Send"]["Note"] = "copy"
                 reports.append(copied)
         self.refused(reports, "hold the same run")
         # Nor is a session of the other subject under this one's name, or a repeat of it.
@@ -153,7 +188,6 @@ class Budget(unittest.TestCase):
 
     def test_reports_that_disagree_on_a_message_are_refused(self):
         reports = sessions()
-        reports[0]["Runs"][0]["Totals"]["SmallCommand"]["Delivered"] -= 1
         reports[-1]["Messages"]["SmallCommand"]["Reliable"] = False
         self.refused(reports, "does not declare the same messages")
         self.refused(reports[::-1], "does not declare the same messages")
@@ -166,31 +200,32 @@ class Budget(unittest.TestCase):
         for report in reports:
             del report["Messages"]["SmallCommand"]
         self.refused(reports, "the messages are not those of the Mixed workload")
-        reports[0]["Runs"][0]["Totals"]["Other"] = {"Offered": 1, "Delivered": 1, "Digest": 1}
-        self.assertIn("Totals.SmallCommand is of no declared message; Totals.Other is of no",
+        self.assertIn("Totals.SmallCommand is of no declared message",
                       evidence.problems(reports[0])[0])
-        for report in reports:
-            for run in report["Runs"]:
-                del run["Totals"]["SmallCommand"]
-                run["Totals"].pop("Other", None)
-        self.refused(reports, "the messages are not those of the Mixed workload")
         for report in reports:
             report["Messages"] = {}
         self.refused(reports, "Messages is missing")
 
     def test_a_message_never_delivered_whole_was_not_compared(self):
+        sent = 1000 * 15
+
+        def deliver(run, count, digest=7000):
+            run["ClientSides"][0]["Delivered"]["Movement"] = count
+            run["ClientSides"][0]["Digest"]["Movement"] = digest
+            add_up(run)
+
         reports = sessions()
         for report in reports:
             for run in report["Runs"]:
-                run["Totals"]["Movement"]["Delivered"] -= 1
+                deliver(run, sent - 1)
         self.refused(reports, "no repeat of Frit delivered all of Movement")
         # One whole repeat of each is enough to have compared its checksum.
         for report in (reports[0], reports[3]):
-            report["Runs"][0]["Totals"]["Movement"]["Delivered"] += 1
+            deliver(report["Runs"][0], sent)
         self.assertEqual(self.judge(reports)[0], 0)
         for report in (reports[0], reports[3]):
-            report["Runs"][1]["Totals"]["Movement"]["Delivered"] += 1
-        reports[0]["Runs"][0]["Totals"]["Movement"]["Digest"] += 1
+            deliver(report["Runs"][1], sent)
+        deliver(reports[0]["Runs"][0], sent, 7001)
         self.refused(reports, "did not do the same work")
 
     def test_engine_versions(self):
@@ -227,18 +262,37 @@ class Budget(unittest.TestCase):
     def test_times_that_contradict_each_other_are_not_judged(self):
         def without_latency(run):
             run["LatencyAll"] = dict.fromkeys(evidence.SUMMARY_FIELDS, 0)
+            run["Latency"] = []
+
+        def without_total(run):
+            for summary in (run["LatencyAll"], *run["Latency"].values()):
+                summary.update(Total=0, Mean=0)
+
+        def fewer_whole(run):
+            change_message(run, "Input", Delivered=899.5)
 
         changes = {
             "Server.Send.Total is not its count times its mean":
                 lambda run: run["Server"]["Send"].update(Total=0.9),
             "a side did not time every tick":
-                lambda run: run["ClientSides"][0]["Send"].update(Count=0, Total=0, Mean=0),
+                lambda run: run["ClientSides"][0].update(
+                    Send=dict.fromkeys(evidence.SUMMARY_FIELDS, 0)),
             "Server.Receive is not in order":
                 lambda run: run["Server"]["Receive"].update(P99=1),
+            "Server.Send.Total is less than its times add up to":
+                lambda run: run["Server"]["Send"].update(Max=1),
+            "LatencyAll.Total is less than its times add up to": without_total,
             "Server.HandlerOrder is garbage":
                 lambda run: run["Server"].update(HandlerOrder="garbage"),
             "3600 ticks were measured, not 900": lambda run: run.update(Ticks=3600),
             "the latency of Frit is not that of every reliable message": without_latency,
+            "LatencyAll is not that of its messages": lambda run: run.update(Latency={}),
+            "Server.Delivered.Input is 899.5": fewer_whole,
+            "Totals.SmallCommand.Delivered is not that of its sides":
+                lambda run: run["Server"]["Delivered"].update(SmallCommand=0),
+            "Server.Packets do not hold its BufferBytes":
+                lambda run: run["Server"].update(Packets=0),
+            "Churn is of another workload": lambda run: run.update(Churn={"Left": 1}),
         }
         for why, change in changes.items():
             with self.subTest(why):
@@ -263,16 +317,47 @@ class Budget(unittest.TestCase):
     def test_a_session_that_holds_something_else_than_it_says_has_no_verdict(self):
         reports = sessions()
         reports[0]["Only"] = "Idle"
-        self.refused(reports, "its runs are not of Idle")
+        self.refused(reports, "it holds Mixed, which it was not asked for")
+        reports[0]["Only"] = "Mixed,Idle"
+        self.refused(reports, "it does not hold 3 repeats of Idle")
+        del reports[0]["Only"]
+        self.refused(reports, "it does not hold 3 repeats of SmallCommand/1")
+        self.refused(sessions() + [session("Frit", 2, workload="mixed")], "no workload mixed")
         extra = session("Frit", 8, workload="Idle")
         extra["Runs"] = []
         self.refused(sessions() + [extra], "it holds no runs")
         skipping = session("Frit")
-        skipping["Runs"] = [{"Workload": "Mixed", "Repeat": 1, "Skipped": "oops"}]
+        skipping["Runs"] = [{"Workload": "Mixed", "Skipped": "oops"}]
         self.refused(sessions() + [skipping], "a session of Frit skipped it")
+
+    def test_a_session_of_every_workload(self):
+        def every(subject):
+            report = session(subject)
+            del report["Only"]
+            report["Runs"] = []
+            for name in evidence.WORKLOADS:
+                if name == "JoinLeave":
+                    report["Runs"].append({"Workload": name, "Skipped": "needs two clients"})
+                else:
+                    report["Runs"] += session(subject, workload=name)["Runs"]
+            return report
+
+        reports = [every(subject) for subject in ("Frit", "BlinkBlox") for _ in range(3)]
+        self.assertEqual(self.judge(reports)[0], 0)
+
+    def test_what_is_wrong_with_any_report_counts(self):
+        beside = session("Zap")
+        beside["Runs"].pop()
+        self.refused(sessions() + [beside], "it does not hold 3 repeats of Mixed")
+        self.refused(sessions() + [dict(session("Zap"), Provenance=None)],
+                     "a report does not record its build")
+        idling = session("Frit", 4, workload="Idle")
+        idling["Runs"][0]["Server"]["Packets"] = -1
+        self.refused(sessions() + [idling], "Server.Packets is negative")
 
     def test_only_a_known_subject_is_judged_against_the_reference(self):
         self.refused(sessions()[3:], "BlinkBlox is not a subject to judge", "BlinkBlox")
+        self.refused(sessions(subject="Raw"), "Raw is not a subject to judge", "Raw")
         self.refused(sessions(subject="Frti"), "Frti is not a subject to judge", "Frti")
         self.refused(sessions() + [session("Frti")], "there is no subject Frti")
 
@@ -295,8 +380,13 @@ class Budget(unittest.TestCase):
                 self.refused(reports, why)
 
     def test_a_host_check_that_cannot_be_read_was_not_made(self):
+        idle_host = ('{"Idle": true, "Problems": [], "EditorCores": 0.4, "OtherCores": 0.08, '
+                     '"TestProcesses": []}')
         for kept in ("null", "[]", "{", '{"Idle": 0, "Problems": ["busy"]}', '{"Problems": []}',
-                     '{"Idle": true, "Problems": ["busy"]}', '{"Idle": true}'):
+                     '{"Idle": true, "Problems": ["busy"]}', '{"Idle": true}',
+                     idle_host.replace('"Idle": true', '"Idle": false, "Idle": true'),
+                     idle_host.replace("[]}", '[{"Task": "StartServer"}]}'),
+                     idle_host.replace("0.08", "10")):
             with self.subTest(kept):
                 paths = self.paths(sessions())
                 pathlib.Path(paths[0]).with_suffix(".host.json").write_text(kept)
@@ -305,7 +395,6 @@ class Budget(unittest.TestCase):
                 self.assertIn("a host check could not be made", text)
         paths = self.paths(sessions())
         for path in paths:
-            idle_host = '{"Idle": true, "Problems": []}'
             pathlib.Path(path).with_suffix(".host.json").write_text(idle_host)
         self.assertEqual(self.judge_paths(paths)[0], 0)
 
@@ -343,7 +432,6 @@ class Budget(unittest.TestCase):
 
     def test_no_damage_to_a_report_is_inside(self):
         """Every member of a report, taken away and given values it cannot have."""
-        told = {("FinishedAt",)}
         nan = {"m": None, "t": "numeric", "v": "nan"}
         base = sessions()
 
@@ -362,7 +450,7 @@ class Budget(unittest.TestCase):
             self.assertEqual(self.judge_paths(paths)[0], 0)
             tried = 0
             for path in members(base[0]):
-                if path in told or path[:2] in (("Runs", 0), ("Runs", 1)):
+                if path[:2] in (("Runs", 0), ("Runs", 1)):
                     continue
                 for junk in (None, "x", -1, True, [], {}, nan, 10**400, "gone"):
                     damaged = copy.deepcopy(base[0])
@@ -375,9 +463,6 @@ class Budget(unittest.TestCase):
                         continue
                     else:
                         holder[path[-1]] = junk
-                    # A report without a machine and one that ran everything say so this way.
-                    if path == ("Only",) and junk in (None, "gone"):
-                        continue
                     pathlib.Path(paths[0]).write_text(json.dumps(damaged))
                     status, text = self.judge_paths(paths)
                     self.assertEqual((status, "Verdict:" in text), (2, False), (path, junk, text))
@@ -397,10 +482,12 @@ class Budget(unittest.TestCase):
                 lambda run: run["Totals"]["Movement"].pop("Digest"),
             "ClientSides.0.Send.Count is missing":
                 lambda run: run["ClientSides"][0].update(Send=None),
-            "Server.ListenersOutside is missing": lambda run: run.pop("Server"),
+            "Server.MeasureSeconds is missing": lambda run: run.pop("Server"),
             "Server.Send.Max is missing": lambda run: run["Server"]["Send"].pop("Max"),
             "Server.Packets is nan": lambda run: run["Server"].update(Packets="nan"),
-            "0 of 1 clients reported": lambda run: run["ClientSides"].clear(),
+            "ran with 2 clients, not 1": lambda run: run.update(Clients=2),
+            "Totals.Movement.Delivered is not that of its sides":
+                lambda run: run["ClientSides"].clear(),
             "a side measured for no time": lambda run: run["Server"].update(MeasureSeconds=0),
             "1 clients did not report":
                 lambda run: run["Problems"].append("1 clients did not report"),
@@ -416,11 +503,11 @@ class Budget(unittest.TestCase):
         for keep in (slice(0, 2), slice(1, 3)):
             reports = sessions()
             reports[4]["Runs"] = reports[4]["Runs"][keep]
-            self.refused(reports, "a session of BlinkBlox does not hold 3 repeats")
+            self.refused(reports, "4.json: it does not hold 3 repeats of Mixed")
         reports = sessions()
         for report in reports:
             report["Runs"].pop()
-        self.refused(reports, "a session of Frit does not hold 3 repeats")
+        self.refused(reports, "0.json: it does not hold 3 repeats of Mixed")
 
     def test_a_session_that_did_not_finish_has_no_verdict(self):
         cut = session("Frit", 8)
@@ -438,15 +525,20 @@ class Budget(unittest.TestCase):
         self.refused(reports, "the Smoke profile is not one to judge by")
 
     def test_a_run_that_was_offered_something_else_is_not_judged(self):
-        for name in summarize.BUDGET_MESSAGES:
-            for change in (0, 1):
+        for name, (_, _, rate) in summarize.BUDGET_MESSAGES.items():
+            for sent in (0, rate * 15 - 1):
                 reports = sessions()
                 for report in reports:
                     for run in report["Runs"]:
-                        total = run["Totals"][name]
-                        offered = total["Offered"] * change - change
-                        total.update(Offered=max(offered, 0), Delivered=max(offered, 0))
-                self.refused(reports, f"Frit was offered {max(offered, 0)} {name}, not")
+                        change_message(run, name, Offered=sent, Delivered=sent)
+                        # As many latencies as there are messages.
+                        if name in run["Latency"]:
+                            run["Latency"][name] = latency(sent) if sent else times(0)
+                            if not sent:
+                                run["Latency"].pop(name)
+                            run["LatencyAll"] = latency(
+                                sum(each["Count"] for each in run["Latency"].values()))
+                self.refused(reports, f"Frit was offered {sent} {name}, not {rate * 15}")
 
     def test_the_numbers_are_the_harness_s(self):
         workloads = (SHARED / "Workloads.luau").read_text(encoding="utf-8")
@@ -464,6 +556,24 @@ class Budget(unittest.TestCase):
         self.assertEqual({name: (origin, reliable == "true", rates.pop(name))
                           for name, origin, reliable in messages}, summarize.BUDGET_MESSAGES)
         self.assertEqual(rates, {})
+        listed = re.findall(r'^\t(?:\{ |\t)Name = "([^"]+)"', workloads, re.MULTILINE)
+        self.assertEqual(tuple(listed), evidence.WORKLOADS)
+
+    def test_the_fields_are_the_harness_s(self):
+        runner = (SHARED.parent / "server/Runner.luau").read_text(encoding="utf-8")
+        report = session("Frit")
+        run = report["Runs"][0]
+
+        def fields(start, end="\n\t}\n"):
+            block = runner[runner.index(start):]
+            return set(re.findall(r"^\t\t(\w+) = ", block[:block.index(end)], re.MULTILINE))
+
+        self.assertEqual(set(run["Server"]), fields("local function summaryOf"))
+        self.assertEqual(set(run) | {"Churn"}, fields("\treturn {\n\t\tWorkload = workload.Name"))
+        main = (SHARED.parent / "server/Main.server.luau").read_text(encoding="utf-8")
+        block = main[main.index("\t\tSubject = subject.Name"):]
+        written = re.findall(r"^\t\t(\w+) = ", block[:block.index("\n\t}\n")], re.MULTILINE)
+        self.assertEqual(set(report), set(written))
 
     def test_reports_that_cannot_be_used_have_no_verdict(self):
         incomplete = sessions()
@@ -473,15 +583,16 @@ class Budget(unittest.TestCase):
         self.refused(incomplete, "a report does not record its build")
         profiles = sessions()
         profiles[0]["Profile"] = "Smoke"
+        del profiles[0]["Runs"][1:]
         self.refused(profiles, "more than one profile")
 
-    def test_raw_remotes_have_no_receive_time_to_judge(self):
-        reports = sessions(subject="Raw")
+    def test_a_subject_whose_handler_was_not_timed_is_not_judged(self):
+        reports = sessions()
         for report in reports[:3]:
             for run in report["Runs"]:
                 for measured in (run["Server"], *run["ClientSides"]):
                     measured["HandlerOrder"] = "Unknown"
-        self.refused(reports, "the receive time of Raw is not measured", "Raw")
+        self.refused(reports, "the receive time of Frit is not measured")
 
     def test_tables_leave_out_what_the_verdict_does(self):
         reports = sessions()
@@ -490,10 +601,12 @@ class Budget(unittest.TestCase):
         churned = copy.deepcopy(session("Frit", 1, workload="JoinLeave"))
         churned["Runs"][1]["Clients"] = 7
         churned["Runs"][2]["ClientSides"][0]["MeasureSeconds"] = 0
+        for run in churned["Runs"]:
+            run["Churn"] = dict.fromkeys(evidence.CHURN_FIELDS, 2)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             summarize.main(self.paths(reports + [churned]))
-        self.assertIn("Mixed, Frit, 1 client, repeat 1: ran with 2 clients, not 1",
+        self.assertIn("Mixed, Frit, 1 client, repeat 1: invalid measurements: ran with 2 clients",
                       output.getvalue())
         self.assertNotIn("JoinLeave, Frit, 1 client, repeat", output.getvalue())
 

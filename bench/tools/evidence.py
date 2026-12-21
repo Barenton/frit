@@ -18,18 +18,28 @@ PROFILES = {"Smoke": (3, 1), "Short": (15, 3), "Baseline": (60, 5)}
 # A client that leaves takes its counters with it, so these workloads' totals do not close, and
 # one that joins at the end has measured nothing yet.
 CHURN_WORKLOADS = {"JoinLeave"}
+# Every workload a session runs unless it is asked for some of them, in src/shared/Workloads.luau.
+WORKLOADS = (
+    "SmallCommand/1", "SmallCommand/10", "SmallCommand/60", "Movement/50x20", "Movement/50x60",
+    "Movement/200x20", "Movement/200x60", "Input/60", "Inventory/16", "Inventory/128", "Chat/1",
+    "Mixed", "Burst/500", "Idle", "Malformed/Random", "Malformed/Truncated", "JoinLeave",
+)
+TOOLS = ("Frit", "Zap", "Blink", "BlinkBlox")
 
 COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 ENGINE = re.compile(r"\d+(\.\d+)+")
 UNKNOWN = "unknown"
 HANDLER_ORDERS = ("Unknown", "ConnectionOrder", "ReverseOrder")
 SUMMARY_FIELDS = ("Count", "Total", "Mean", "Median", "P95", "P99", "Max")
-SIDE_FIELDS = (
-    "ListenersOutside", "Unmatched", "MeasureSeconds", "Packets", "BufferBytes",
-    "MaxPacketBytes", "MalformedSent", "ScriptErrors", "SendKbps", "ReceiveKbps",
-    "MemoryStartKb", "MemoryEndKb",
+SIDE_FIELDS = ("MeasureSeconds", "SendKbps", "ReceiveKbps", "MemoryStartKb", "MemoryEndKb")
+SIDE_COUNTS = (
+    "ListenersOutside", "Unmatched", "Packets", "BufferBytes", "MaxPacketBytes",
+    "MalformedSent", "ScriptErrors", "MissedTicks",
 )
 TOTAL_FIELDS = ("Offered", "Delivered", "Digest")
+CHURN_FIELDS = (
+    "ClientsAtEnd", "Joined", "JoinsRefused", "JoinsRequested", "LeavesRequested", "Left",
+)
 # How far a total may be from its count times its mean, which is what rounding leaves.
 ROUNDING = 1e-6
 LISTED = 3
@@ -91,11 +101,16 @@ def part(value, name):
     return value.get(name) if isinstance(value, dict) else None
 
 
-def number_problems(value, fields, path):
+def count_problem(value):
+    problem = number_problem(value)
+    return problem or (None if is_whole(value) else f"is {shown(value)}")
+
+
+def number_problems(value, fields, path, problem_of=number_problem):
     return [
         f"{path}.{field} {problem}"
         for field in fields
-        if (problem := number_problem(part(value, field)))
+        if (problem := problem_of(part(value, field)))
     ]
 
 
@@ -107,44 +122,105 @@ def summary_problems(summary, path):
     count, total, mean, median, p95, p99, most = (summary[field] for field in SUMMARY_FIELDS)
     if not is_whole(count):
         return [f"{path}.Count is {shown(count)}"]
+    most_total = total * (1 + ROUNDING)
     if not math.isclose(total, mean * count, rel_tol=ROUNDING):
         problems.append(f"{path}.Total is not its count times its mean")
     if not median <= p95 <= p99 <= most or mean > most * (1 + ROUNDING):
         problems.append(f"{path} is not in order")
+    # Half the times are at least the median, and one is the longest.
+    elif most > most_total or median * (count - count // 2) > most_total:
+        problems.append(f"{path}.Total is less than its times add up to")
     return problems
 
 
-def side_problems(side, path):
+def side_problems(side, path, messages):
     problems = number_problems(side, SIDE_FIELDS, path)
+    problems += number_problems(side, SIDE_COUNTS, path, count_problem)
+    for field in TOTAL_FIELDS:
+        problems += number_problems(part(side, field), messages, f"{path}.{field}", count_problem)
     order = part(side, "HandlerOrder")
     if order not in HANDLER_ORDERS:
         problems.append(f"{path}.HandlerOrder is {'missing' if order is None else shown(order)}")
     for timed in ("Send", "Receive"):
         problems += summary_problems(part(side, timed), f"{path}.{timed}")
+    if not problems:
+        largest = side["MaxPacketBytes"]
+        if not largest <= side["BufferBytes"] <= largest * side["Packets"]:
+            problems.append(f"{path}.Packets do not hold its BufferBytes")
+    return problems
+
+
+def total_problems(run, messages):
+    """Where a run's totals are not those of its sides."""
+    server, clients = [run["Server"]], run["ClientSides"]
+    problems = []
+    for name, message in messages.items():
+        senders, receivers = server, clients
+        if message["From"] == "Client":
+            senders, receivers = clients, server
+        for field, counted in zip(TOTAL_FIELDS, (senders, receivers, receivers)):
+            if run["Totals"][name][field] != sum(side[field][name] for side in counted):
+                problems.append(f"Totals.{name}.{field} is not that of its sides")
+    return problems
+
+
+def latency_problems(run, messages):
+    """What is wrong with the latency of each message, or how it differs from that of all."""
+    by_message = run.get("Latency")
+    # HttpService writes an empty table as a list.
+    if by_message == []:
+        by_message = {}
+    if not isinstance(by_message, dict):
+        return ["Latency is missing"]
+    problems = []
+    for name, summary in by_message.items():
+        if name not in messages:
+            problems.append(f"Latency.{name} is of no declared message")
+        problems += summary_problems(summary, f"Latency.{name}")
+    if problems:
+        return problems
+    everything = run["LatencyAll"]
+    summaries = by_message.values()
+    if everything["Count"] != sum(summary["Count"] for summary in summaries) or (
+        everything["Max"] != max((summary["Max"] for summary in summaries), default=0)
+    ):
+        problems.append("LatencyAll is not that of its messages")
     return problems
 
 
 def run_problems(run, report):
     """Why a run's measurements cannot be evaluated. The report's own fields have to be sound."""
-    server, clients = run.get("Server"), run.get("ClientSides")
-    problems = side_problems(server, "Server")
+    server, clients, messages = run.get("Server"), run.get("ClientSides"), report["Messages"]
+    churning = run["Workload"] in CHURN_WORKLOADS
+    problems = side_problems(server, "Server", messages)
     if isinstance(clients, list):
         for index, client in enumerate(clients):
-            problems += side_problems(client, f"ClientSides.{index}")
+            problems += side_problems(client, f"ClientSides.{index}", messages)
     else:
         problems.append("ClientSides is missing")
     # Without a timed message there is nothing to summarize, and every field is zero.
     problems += summary_problems(run.get("LatencyAll"), "LatencyAll")
     totals = run.get("Totals")
-    for name in report["Messages"]:
-        problems += number_problems(part(totals, name), TOTAL_FIELDS, f"Totals.{name}")
+    for name in messages:
+        problems += number_problems(
+            part(totals, name), TOTAL_FIELDS, f"Totals.{name}", count_problem
+        )
     if isinstance(totals, dict):
         problems += [
             f"Totals.{name} is of no declared message"
-            for name in totals if name not in report["Messages"]
+            for name in totals if name not in messages
         ]
-    if problems or run["Workload"] in CHURN_WORKLOADS:
+    if churning:
+        problems += number_problems(run.get("Churn"), CHURN_FIELDS, "Churn", count_problem)
+    elif "Churn" in run:
+        problems.append("Churn is of another workload")
+    if problems:
         return problems
+    problems = total_problems(run, messages) + latency_problems(run, messages)
+    if churning:
+        return problems
+    if run["Clients"] != report["Clients"]:
+        problems.append(f"ran with {run['Clients']} clients, not {report['Clients']}")
 
     sides = [server, *clients]
     ticks = PROFILES[report["Profile"]][0] * TICKS_PER_SECOND
@@ -177,8 +253,9 @@ def origin_problems(origin, clients):
         for tool, version in build.items()
         if tool != "Changed" and not (isinstance(version, str) and version)
     ]
-    if "Frit" not in build:
-        problems.append("Provenance.Build.Frit is missing")
+    problems += [
+        f"Provenance.Build.{tool} is missing" for tool in TOOLS if tool not in build
+    ]
     engines = origin.get("ClientEngines")
     if not isinstance(engines, list) or len(engines) != clients:
         problems.append("Provenance.ClientEngines is not one for each client")
@@ -208,6 +285,29 @@ def message_problems(messages):
 
 def is_skip(run):
     return "Skipped" in run
+
+
+def session_problems(report):
+    """Where a report's runs are not every repeat of the workloads its session was asked for."""
+    only = report.get("Only")
+    if not isinstance(only, (str, type(None))):
+        return [f"Only is {shown(only)}"]
+    asked = WORKLOADS if only is None else only.split(",")
+    unknown = [name for name in asked if name not in WORKLOADS]
+    if unknown:
+        return [f"there is no workload {shown(unknown[0])}"]
+    repeats = PROFILES[report["Profile"]][1]
+    found = {}
+    for run in report["Runs"]:
+        found.setdefault(run["Workload"], []).append(None if is_skip(run) else run["Repeat"])
+    problems = [f"it holds {name}, which it was not asked for" for name in found
+                if name not in asked]
+    problems += [
+        f"it does not hold {'one repeat' if repeats == 1 else f'{repeats} repeats'} of {name}"
+        for name in dict.fromkeys(asked)
+        if found.get(name) not in ([None], list(range(1, repeats + 1)))
+    ]
+    return problems
 
 
 def outline_problems(report):
@@ -253,14 +353,10 @@ def outline_problems(report):
             isinstance(line, str) for line in run["Problems"]
         ):
             problems.append(f"Runs.{index}.Problems is not a list of them")
-    only = report.get("Only")
-    if not isinstance(only, (str, type(None))):
-        problems.append(f"Only is {shown(only)}")
-    elif only is not None and not problems:
-        # The harness runs what it is asked for or says that it skipped it.
-        if set(only.split(",")) != {run["Workload"] for run in runs}:
-            problems.append(f"its runs are not of {only}")
-    return problems
+    problem = number_problem(report.get("FinishedAt"))
+    if problem:
+        problems.append(f"FinishedAt {problem}")
+    return problems or session_problems(report)
 
 
 def shortened(problems):

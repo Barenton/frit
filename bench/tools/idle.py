@@ -25,6 +25,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evidence  # noqa: E402
+
 STUDIO = "RobloxStudioBeta"
 EDITOR_CORES = 1.0
 OTHER_CORES = 0.5
@@ -184,13 +187,23 @@ def unchecked_record():
     return {"Idle": None, "Problems": ["the host could not be checked"]}
 
 
+def pending_record():
+    """What is kept until the check has been made."""
+    return {"Idle": None, "Problems": ["the check of the host did not finish"]}
+
+
 def host_path(report_path):
     return os.path.splitext(report_path)[0] + HOST_SUFFIX
 
 
+def is_below(cores, limit):
+    # The load is kept rounded, so one just below the limit can be written as the limit.
+    return evidence.number_problem(cores) is None and cores <= limit
+
+
 def parse_record(data):
     """Reads what was kept of a check. Raises ValueError when it is not one."""
-    kept = json.loads(data)
+    kept = evidence.read(data)
     if not isinstance(kept, dict) or not isinstance(kept.get("Idle", 0), (bool, type(None))):
         raise ValueError("it does not say whether the host was idle")
     problems = kept.get("Problems")
@@ -198,6 +211,12 @@ def parse_record(data):
         raise ValueError("it does not list the problems")
     if kept["Idle"] is not (not problems) and kept["Idle"] is not None:
         raise ValueError("its problems are not those of what it says of the host")
+    if kept["Idle"] and not (
+        kept.get("TestProcesses") == []
+        and is_below(kept.get("EditorCores"), EDITOR_CORES)
+        and is_below(kept.get("OtherCores"), OTHER_CORES)
+    ):
+        raise ValueError("what it measured is not that of an idle host")
     return kept
 
 

@@ -68,11 +68,11 @@ class CheckHost(Directory):
 
 
 class Receive(Directory):
-    def post(self, name, checking):
+    def post(self, name, checking, check_host=lambda directory, name: None):
         checked = threading.Event()
 
-        def check_host(directory, name):
-            (directory / f"{name}{idle.HOST_SUFFIX}").write_text("{}")
+        def checks(directory, name):
+            check_host(directory, name)
             checked.set()
 
         server = http.server.HTTPServer(("localhost", 0), receive.handler_for(self.path, checking))
@@ -83,7 +83,7 @@ class Receive(Directory):
         request = urllib.request.Request(
             f"http://localhost:{server.server_port}/{name}", data=b'{"Runs": []}', method="POST"
         )
-        with mock.patch.object(receive, "check_host", check_host):
+        with mock.patch.object(receive, "check_host", checks):
             try:
                 with urllib.request.urlopen(request) as response:
                     status = response.status
@@ -96,6 +96,21 @@ class Receive(Directory):
         self.assertEqual(self.post("short-1-Frit-1", checking=True), 200)
         self.assertTrue((self.path / "short-1-Frit-1.json").exists())
         self.assertTrue((self.path / "short-1-Frit-1.host.json").exists())
+
+    def test_a_report_is_unchecked_until_its_check_is_made(self):
+        seen = {}
+
+        def check_host(directory, name):
+            seen.update(idle.read_record(str(directory / f"{name}.json")))
+
+        self.assertEqual(self.post("a", checking=True, check_host=check_host), 200)
+        self.assertEqual(seen, idle.pending_record())
+        # What the check says then takes its place.
+        with mock.patch("sys.stderr"):
+            receive.check_host(self.path, "a", lambda seconds, wait: LEFT)
+        self.assertEqual(idle.read_record(str(self.path / "a.json"))["Idle"], False)
+        self.assertEqual(sorted(path.name for path in self.path.iterdir()),
+                         ["a.host.json", "a.json"])
 
     def test_does_not_check_unless_asked(self):
         self.assertEqual(self.post("short-1-Frit-1", checking=False), 200)
