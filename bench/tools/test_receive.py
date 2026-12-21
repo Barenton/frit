@@ -32,17 +32,36 @@ class Receive(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.shutdown)
 
-    def test_a_report_with_invalid_measurements_is_kept_and_marked(self):
-        report = test_summarize.session("Frit")
-        report["Runs"][0]["Server"]["Send"]["Mean"] = {"m": None, "t": "numeric", "v": "nan"}
-        body = json.dumps(report).encode()
-        request = http.client.HTTPConnection(*self.server.server_address, timeout=10)
-        self.addCleanup(request.close)
-        request.request("POST", "/a", body)
-        answer = request.getresponse()
-        self.assertEqual(answer.status, 200)
-        self.assertIn(b"not to be evaluated: Mixed, repeat 1", answer.read())
-        self.assertEqual(self.kept(), {"a.json": body})
+    def test_a_report_that_cannot_be_evaluated_is_kept_and_marked(self):
+        nan = {"m": None, "t": "numeric", "v": "nan"}
+        mean, load, count, unnamed = (test_summarize.session("Frit") for _ in range(4))
+        mean["Runs"][0]["Server"]["Send"]["Mean"] = nan
+        load["ServerLoadSeconds"] = nan
+        count["Runs"][1]["Server"]["Packets"] = 10**400
+        del unnamed["Messages"]
+        sound = json.dumps(test_summarize.session("Frit"))
+        twice = sound.replace('"Studio": true', '"Studio": false, "Studio": true')
+        cases = {
+            "mean": (json.dumps(mean), "Mixed, repeat 1: invalid measurements: Server.Send.Mean"),
+            "load": (json.dumps(load), "ServerLoadSeconds is nan"),
+            "count": (json.dumps(count), "Mixed, repeat 2: invalid measurements: Server.Packets"),
+            "unnamed": (json.dumps(unnamed), "Messages is missing"),
+            "twice": (twice, "Studio is given twice"),
+            "sound": (sound, None),
+            "failed": ('{"Error": "no client joined"}', None),
+            "wide": ('{"Kind": "Wide", "Rows": []}', None),
+        }
+        for name, (body, mark) in cases.items():
+            with self.subTest(name):
+                request = http.client.HTTPConnection(*self.server.server_address, timeout=10)
+                self.addCleanup(request.close)
+                request.request("POST", f"/{name}", body)
+                answer = request.getresponse()
+                self.assertEqual(answer.status, 200)
+                said = answer.read().decode()
+                self.assertEqual("not to be evaluated" in said, mark is not None, said)
+                self.assertIn(mark or "", said)
+                self.assertEqual(self.kept()[f"{name}.json"], body.encode())
 
     def send(self, headers, body):
         """Posts to /a, sends no more, and returns the status."""

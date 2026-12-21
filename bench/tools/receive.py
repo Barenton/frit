@@ -10,9 +10,9 @@ DIRECTORY/mixed-8-fritbatched-a.json, which summarize.py reads.
 
 A name may hold letters, digits, dots, dashes and underscores. A body that is not JSON or did
 not arrive whole is refused, and so is a name that already has a report, so a session run again
-under the same name cannot replace the one before it. A report with measurements that cannot be
-evaluated is kept as it is, to find out why, and the answer and the log say so. summarize.py
-leaves those runs out.
+under the same name cannot replace the one before it. A report that cannot be evaluated, or some
+of whose measurements cannot, is kept as it is, to find out why, and the answer and the log say
+so. summarize.py leaves those out.
 
 With --check-host, once a report is written it runs idle.py's check: it waits for the
 session's test processes to end, measures how busy the machine is and leaves the result in
@@ -29,8 +29,8 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evidence  # noqa: E402
 import idle  # noqa: E402
-import summarize  # noqa: E402
 
 DEFAULT_PORT = 8765
 NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -56,12 +56,16 @@ def check_host(directory, name, check=idle.check):
     return result
 
 
-def invalid_runs(report):
+def marks(body):
+    """What cannot be evaluated in a report. A failed session's, the probes' and the wide
+    benchmark's hold no runs, and are not looked at."""
     try:
-        return summarize.invalid_runs(report)
-    except (AttributeError, KeyError, TypeError):
-        # A failed session's report, the probes' and the wide benchmark's have none.
-        return []
+        report = evidence.read(body)
+    except evidence.Unreadable as problem:
+        return [str(problem)]
+    if isinstance(report, dict) and "Runs" in report:
+        return evidence.problems(report)
+    return []
 
 
 def handler_for(directory, checking=False):
@@ -78,8 +82,8 @@ def handler_for(directory, checking=False):
             if len(body) < int(length):
                 return self.answer(400, f"{name}: {len(body)} of {length} bytes arrived")
             try:
-                report = json.loads(body)
-            except ValueError:
+                json.loads(body)
+            except (ValueError, RecursionError):
                 return self.answer(400, f"{name}: the body is not JSON")
             path = directory / f"{name}.json"
             try:
@@ -95,8 +99,8 @@ def handler_for(directory, checking=False):
                 # Part of a report would keep the whole one from being sent again.
                 path.unlink()
                 return self.answer(500, f"{name}: not written: {problem.strerror}")
-            invalid = "".join(f"\n  not to be evaluated: {line}" for line in invalid_runs(report))
-            self.answer(200, f"{name}: {len(body)} bytes{invalid}")
+            marked = "".join(f"\n  not to be evaluated: {line}" for line in marks(body))
+            self.answer(200, f"{name}: {len(body)} bytes{marked}")
             if checking:
                 threading.Thread(target=check_host, args=(directory, name), daemon=True).start()
 

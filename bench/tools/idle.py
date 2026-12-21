@@ -188,13 +188,29 @@ def host_path(report_path):
     return os.path.splitext(report_path)[0] + HOST_SUFFIX
 
 
+def parse_record(data):
+    """Reads what was kept of a check. Raises ValueError when it is not one."""
+    kept = json.loads(data)
+    if not isinstance(kept, dict) or not isinstance(kept.get("Idle", 0), (bool, type(None))):
+        raise ValueError("it does not say whether the host was idle")
+    problems = kept.get("Problems")
+    if not isinstance(problems, list) or not all(isinstance(line, str) for line in problems):
+        raise ValueError("it does not list the problems")
+    if kept["Idle"] is not (not problems) and kept["Idle"] is not None:
+        raise ValueError("its problems are not those of what it says of the host")
+    return kept
+
+
 def read_record(report_path):
-    """The check kept beside a report, or None when there is none."""
+    """The check kept beside a report, or None when there is none. One that cannot be read counts
+    as one that could not be made."""
     try:
-        with open(host_path(report_path), encoding="utf-8") as file:
-            return json.load(file)
+        with open(host_path(report_path), "rb") as file:
+            return parse_record(file.read())
     except FileNotFoundError:
         return None
+    except (OSError, ValueError, RecursionError):
+        return unchecked_record()
 
 
 def describe(result):

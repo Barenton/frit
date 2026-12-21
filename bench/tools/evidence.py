@@ -1,0 +1,281 @@
+"""What a benchmark report has to hold for its measurements to be evaluated.
+
+The harness writes every report the same way, so one that says something it cannot have written
+is of a session that went wrong, or was changed or damaged afterwards. Nothing here changes a
+report or raises on one: `problems` says what is wrong with it, as lines of text. receive.py
+marks a report by it when it arrives, summarize.py leaves out what it names and package.py
+records it.
+"""
+
+import json
+import math
+import re
+
+# The ticks a second and, for each profile, the seconds that are measured and the repeats, as in
+# src/shared/Workloads.luau.
+TICKS_PER_SECOND = 60
+PROFILES = {"Smoke": (3, 1), "Short": (15, 3), "Baseline": (60, 5)}
+# A client that leaves takes its counters with it, so these workloads' totals do not close, and
+# one that joins at the end has measured nothing yet.
+CHURN_WORKLOADS = {"JoinLeave"}
+
+COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+ENGINE = re.compile(r"\d+(\.\d+)+")
+UNKNOWN = "unknown"
+HANDLER_ORDERS = ("Unknown", "ConnectionOrder", "ReverseOrder")
+SUMMARY_FIELDS = ("Count", "Total", "Mean", "Median", "P95", "P99", "Max")
+SIDE_FIELDS = (
+    "ListenersOutside", "Unmatched", "MeasureSeconds", "Packets", "BufferBytes",
+    "MaxPacketBytes", "MalformedSent", "ScriptErrors", "SendKbps", "ReceiveKbps",
+    "MemoryStartKb", "MemoryEndKb",
+)
+TOTAL_FIELDS = ("Offered", "Delivered", "Digest")
+# How far a total may be from its count times its mean, which is what rounding leaves.
+ROUNDING = 1e-6
+LISTED = 3
+
+
+class Unreadable(ValueError):
+    """The bytes are not one JSON value that says a single thing."""
+
+
+def read(data):
+    """Reads JSON. A key given twice in one object is refused, since a reader keeps only one."""
+
+    def single(pairs):
+        found = dict(pairs)
+        if len(found) != len(pairs):
+            keys = [key for key, _ in pairs]
+            twice = next(key for key in keys if keys.count(key) > 1)
+            raise Unreadable(f"{twice} is given twice")
+        return found
+
+    try:
+        return json.loads(data, object_pairs_hook=single)
+    except Unreadable:
+        raise
+    except (ValueError, RecursionError) as problem:
+        raise Unreadable(f"not JSON: {problem}") from None
+
+
+def is_whole(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def shown(value):
+    """A value as a message names it. HttpService writes a number that JSON has no form for as a
+    table of its type and its text."""
+    if isinstance(value, dict) and value.get("t") == "numeric" and "v" in value:
+        value = value["v"]
+    text = value if isinstance(value, str) else repr(value)
+    return text if len(text) <= 40 else f"{text[:40]}..."
+
+
+def number_problem(value):
+    """Why a value is not a measurement, or None when it is one."""
+    if value is None:
+        return "is missing"
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return f"is {shown(value)}"
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        finite = False
+    if not finite:
+        return f"is {shown(value)}"
+    return "is negative" if value < 0 else None
+
+
+def part(value, name):
+    """A member of an object, or None when either is not there."""
+    return value.get(name) if isinstance(value, dict) else None
+
+
+def number_problems(value, fields, path):
+    return [
+        f"{path}.{field} {problem}"
+        for field in fields
+        if (problem := number_problem(part(value, field)))
+    ]
+
+
+def summary_problems(summary, path):
+    """What is wrong with the summary of a set of times."""
+    problems = number_problems(summary, SUMMARY_FIELDS, path)
+    if problems:
+        return problems
+    count, total, mean, median, p95, p99, most = (summary[field] for field in SUMMARY_FIELDS)
+    if not is_whole(count):
+        return [f"{path}.Count is {shown(count)}"]
+    if not math.isclose(total, mean * count, rel_tol=ROUNDING):
+        problems.append(f"{path}.Total is not its count times its mean")
+    if not median <= p95 <= p99 <= most or mean > most * (1 + ROUNDING):
+        problems.append(f"{path} is not in order")
+    return problems
+
+
+def side_problems(side, path):
+    problems = number_problems(side, SIDE_FIELDS, path)
+    order = part(side, "HandlerOrder")
+    if order not in HANDLER_ORDERS:
+        problems.append(f"{path}.HandlerOrder is {'missing' if order is None else shown(order)}")
+    for timed in ("Send", "Receive"):
+        problems += summary_problems(part(side, timed), f"{path}.{timed}")
+    return problems
+
+
+def run_problems(run, report):
+    """Why a run's measurements cannot be evaluated. The report's own fields have to be sound."""
+    server, clients = run.get("Server"), run.get("ClientSides")
+    problems = side_problems(server, "Server")
+    if isinstance(clients, list):
+        for index, client in enumerate(clients):
+            problems += side_problems(client, f"ClientSides.{index}")
+    else:
+        problems.append("ClientSides is missing")
+    # Without a timed message there is nothing to summarize, and every field is zero.
+    problems += summary_problems(run.get("LatencyAll"), "LatencyAll")
+    totals = run.get("Totals")
+    for name in report["Messages"]:
+        problems += number_problems(part(totals, name), TOTAL_FIELDS, f"Totals.{name}")
+    if isinstance(totals, dict):
+        problems += [
+            f"Totals.{name} is of no declared message"
+            for name in totals if name not in report["Messages"]
+        ]
+    if problems or run["Workload"] in CHURN_WORKLOADS:
+        return problems
+
+    sides = [server, *clients]
+    ticks = PROFILES[report["Profile"]][0] * TICKS_PER_SECOND
+    if run.get("Ticks") != ticks:
+        problems.append(f"{shown(run.get('Ticks'))} ticks were measured, not {ticks}")
+    if any(side[timed]["Count"] != ticks for side in sides for timed in ("Send", "Receive")):
+        problems.append("a side did not time every tick")
+    if any(side["MeasureSeconds"] == 0 for side in sides):
+        problems.append("a side measured for no time")
+    if len(clients) != report["Clients"]:
+        problems.append(f"{len(clients)} of {report['Clients']} clients reported")
+    return problems
+
+
+def origin_problems(origin, clients):
+    """What is wrong with the record of the build and the engine a report was made with."""
+    build = part(origin, "Build")
+    if not isinstance(build, dict):
+        return ["Provenance.Build is missing"]
+    problems = []
+    commit = build.get("Commit")
+    if not isinstance(commit, str) or not (commit == UNKNOWN or COMMIT.fullmatch(commit)):
+        problems.append(f"Provenance.Build.Commit is {shown(commit)}")
+    if not isinstance(build.get("Changed"), bool):
+        problems.append(f"Provenance.Build.Changed is {shown(build.get('Changed'))}")
+    if build.get("Limits") not in ("raised", "default"):
+        problems.append(f"Provenance.Build.Limits is {shown(build.get('Limits'))}")
+    problems += [
+        f"Provenance.Build.{tool} is {shown(version)}"
+        for tool, version in build.items()
+        if tool != "Changed" and not (isinstance(version, str) and version)
+    ]
+    if "Frit" not in build:
+        problems.append("Provenance.Build.Frit is missing")
+    engines = origin.get("ClientEngines")
+    if not isinstance(engines, list) or len(engines) != clients:
+        problems.append("Provenance.ClientEngines is not one for each client")
+        engines = []
+    for engine in [origin.get("ServerEngine"), *engines]:
+        if not isinstance(engine, str) or not (engine == UNKNOWN or ENGINE.fullmatch(engine)):
+            problems.append(f"an engine version is {shown(engine)}")
+    if not isinstance(origin.get("Studio"), bool):
+        problems.append(f"Provenance.Studio is {shown(origin.get('Studio'))}")
+    if not isinstance(origin.get("Machine"), (str, type(None))):
+        problems.append(f"Provenance.Machine is {shown(origin.get('Machine'))}")
+    return problems
+
+
+def message_problems(messages):
+    if not isinstance(messages, dict) or not messages:
+        return ["Messages is missing"]
+    return [
+        f"Messages.{name} is not a declaration"
+        for name, message in messages.items()
+        if not isinstance(message, dict)
+        or message.get("Name") != name
+        or message.get("From") not in ("Client", "Server")
+        or not isinstance(message.get("Reliable"), bool)
+    ]
+
+
+def is_skip(run):
+    return "Skipped" in run
+
+
+def outline_problems(report):
+    """What is wrong with a report around its runs, which leaves all of it without use."""
+    if not isinstance(report, dict):
+        return ["it is not a report"]
+    problems = []
+    subject, clients, profile = (report.get(name) for name in ("Subject", "Clients", "Profile"))
+    if not isinstance(subject, str) or not subject or "," in subject:
+        problems.append(f"Subject is {shown(subject)}")
+    if not is_whole(clients) or clients < 1:
+        problems.append(f"Clients is {shown(clients)}")
+    if not isinstance(profile, str) or profile not in PROFILES:
+        problems.append(f"Profile is {shown(profile)}")
+    problems += message_problems(report.get("Messages"))
+    if report.get("Provenance") is not None:
+        problems += origin_problems(report["Provenance"], clients)
+    problem = number_problem(report.get("ServerLoadSeconds"))
+    if problem:
+        problems.append(f"ServerLoadSeconds {problem}")
+    loads = report.get("ClientLoadSeconds")
+    if not isinstance(loads, list) or len(loads) != clients:
+        problems.append("ClientLoadSeconds is not one for each client")
+    else:
+        problems += [
+            f"ClientLoadSeconds.{index} {problem}"
+            for index, seconds in enumerate(loads)
+            if (problem := number_problem(seconds))
+        ]
+
+    runs = report.get("Runs")
+    if not isinstance(runs, list) or not runs:
+        return problems + ["it holds no runs"]
+    for index, run in enumerate(runs):
+        if not isinstance(run, dict) or not isinstance(run.get("Workload"), str):
+            problems.append(f"Runs.{index} is not a run")
+        elif is_skip(run):
+            if not isinstance(run["Skipped"], str):
+                problems.append(f"Runs.{index}.Skipped is {shown(run['Skipped'])}")
+        elif not is_whole(run.get("Repeat")) or not is_whole(run.get("Clients")):
+            problems.append(f"Runs.{index} does not say its repeat and clients")
+        elif not isinstance(run.get("Problems"), list) or not all(
+            isinstance(line, str) for line in run["Problems"]
+        ):
+            problems.append(f"Runs.{index}.Problems is not a list of them")
+    only = report.get("Only")
+    if not isinstance(only, (str, type(None))):
+        problems.append(f"Only is {shown(only)}")
+    elif only is not None and not problems:
+        # The harness runs what it is asked for or says that it skipped it.
+        if set(only.split(",")) != {run["Workload"] for run in runs}:
+            problems.append(f"its runs are not of {only}")
+    return problems
+
+
+def shortened(problems):
+    if len(problems) <= LISTED:
+        return "; ".join(problems)
+    return "; ".join(problems[:LISTED] + [f"{len(problems) - LISTED} more like it"])
+
+
+def problems(report):
+    """What cannot be evaluated in a report, a line each. Those of a run name the run."""
+    outline = outline_problems(report)
+    if outline:
+        return [shortened(outline)]
+    return [
+        f"{run['Workload']}, repeat {run['Repeat']}: invalid measurements: {shortened(found)}"
+        for run in report["Runs"]
+        if not is_skip(run) and (found := run_problems(run, report))
+    ]

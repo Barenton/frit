@@ -20,16 +20,11 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
 def report(subject, clients=1, commit=COMMIT, provenance=True, changed=False):
-    value = {"Subject": subject, "Clients": clients, "Profile": "Short", "Only": "Mixed",
-             "Runs": []}
-    if provenance:
-        value["Provenance"] = {
-            "Build": {"Commit": commit, "Changed": changed, "Frit": "0.2.1", "Limits": "raised"},
-            "ServerEngine": "0.751.0",
-            "ClientEngines": ["0.751.0"],
-            "Studio": True,
-            "Machine": "test",
-        }
+    value = test_summarize.session(subject, clients)
+    value["Provenance"]["Build"].update(Commit=commit, Changed=changed)
+    value["Provenance"]["Machine"] = "test"
+    if not provenance:
+        del value["Provenance"]
     return value
 
 
@@ -132,8 +127,9 @@ class Package(unittest.TestCase):
             "does not record its build": [report("Frit", provenance=False)],
             "was built at fedcba987654": [
                 report("Frit"),
-                report("BlinkBlox", commit="fedcba9876543210"),
+                report("BlinkBlox", commit="fedcba9876543210" + "0" * 24),
             ],
+            "Provenance.Build.Changed is 0": [report("Frit", changed=0)],
             "with uncommitted changes": [report("Frit"), report("BlinkBlox", changed=True)],
             "at least 7 characters": None,
             "there are no reports": [],
@@ -169,8 +165,10 @@ class Package(unittest.TestCase):
         probes = report("Probes")
         for field in ("Clients", "Profile", "Only", "Runs"):
             del probes[field]
-        with self.assertRaisesRegex(package.Refused, "holds no benchmark runs"):
-            package.build_archive("v1", COMMIT, [self.write("a.json", probes)])
+        for index, value in enumerate((probes, dict(report("Frit"), Runs=[]), [], None)):
+            with self.subTest(index):
+                with self.assertRaisesRegex(package.Refused, "holds no benchmark runs"):
+                    package.build_archive("v1", COMMIT, [self.write("a.json", value)])
 
     def test_refuses_what_summarize_refuses(self):
         def refusing(_paths):
@@ -179,6 +177,22 @@ class Package(unittest.TestCase):
         with mock.patch.object(package.summarize, "main", refusing):
             with self.assertRaisesRegex(package.Refused, "more than one profile"):
                 package.build_archive("v1", COMMIT, [self.write("a.json", report("Frit"))])
+
+    def test_refuses_what_cannot_be_read_one_way(self):
+        path = self.write("a.json", report("Frit"))
+        with open(path, encoding="utf-8") as file:
+            text = file.read()
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text.replace('"Changed": false', '"Changed": true, "Changed": false'))
+        with self.assertRaisesRegex(package.Refused, "Changed is given twice"):
+            package.build_archive("v1", COMMIT, [path])
+
+    def test_refuses_a_host_check_that_is_not_one(self):
+        paths = [self.write("a.json", report("Frit"))]
+        for host in (None, [], {"Idle": 0, "Problems": []}):
+            self.write("a.host.json", host)
+            with self.assertRaisesRegex(package.Refused, "the host check of a.json cannot be used"):
+                package.build_archive("v1", COMMIT, paths)
 
     def test_packages_the_host_check_beside_a_report(self):
         host = {"Idle": False, "Problems": ["1 Studio test processes are running"]}
@@ -221,28 +235,43 @@ class PackageWithSummaries(unittest.TestCase):
         self.assertNotIn(b"Invalid", contents)
 
     def test_keeps_an_invalid_report_as_it_was_and_marks_it(self):
-        reports = test_summarize.sessions()
-        reports[0]["Runs"][1]["Server"]["Send"]["Mean"] = {"m": None, "t": "numeric", "v": "inf"}
-        with tempfile.TemporaryDirectory() as directory:
-            paths = []
-            for index, value in enumerate(reports):
-                paths.append(os.path.join(directory, f"{index}.json"))
-                with open(paths[-1], "w", encoding="utf-8") as file:
-                    json.dump(value, file)
-            _, data = package.build_archive("v1", COMMIT, paths)
-            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-                files = {
-                    member.name.split("/", 1)[1]: archive.extractfile(member).read()
-                    for member in archive.getmembers()
-                }
-            with open(paths[0], "rb") as file:
-                self.assertEqual(files["reports/0.json"], file.read())
-        manifest = json.loads(files["MANIFEST.json"])
-        why = "Mixed, repeat 2: invalid measurements: Server.Send.Mean is inf"
-        self.assertEqual(manifest["Reports"][0]["Invalid"], [why])
-        self.assertNotIn("Invalid", manifest["Reports"][1])
-        self.assertEqual(manifest["Verdicts"], {"Frit": "none"})
-        self.assertIn(b"invalid measurements: Server.Send.Mean is inf", files["SUMMARY.md"])
+        infinite = {"m": None, "t": "numeric", "v": "inf"}
+
+        def load(report):
+            report["ServerLoadSeconds"] = infinite
+
+        def mean(report):
+            report["Runs"][1]["Server"]["Send"]["Mean"] = infinite
+
+        def text(report):
+            report["Runs"][0]["Server"]["Packets"] = "nan"
+
+        for damage, why in (
+            (load, "ServerLoadSeconds is inf"),
+            (mean, "Mixed, repeat 2: invalid measurements: Server.Send.Mean is inf"),
+            (text, "Mixed, repeat 1: invalid measurements: Server.Packets is nan"),
+        ):
+            with self.subTest(why), tempfile.TemporaryDirectory() as directory:
+                reports = test_summarize.sessions()
+                damage(reports[0])
+                paths = []
+                for index, value in enumerate(reports):
+                    paths.append(os.path.join(directory, f"{index}.json"))
+                    with open(paths[-1], "w", encoding="utf-8") as file:
+                        json.dump(value, file)
+                _, data = package.build_archive("v1", COMMIT, paths)
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+                    files = {
+                        member.name.split("/", 1)[1]: archive.extractfile(member).read()
+                        for member in archive.getmembers()
+                    }
+                with open(paths[0], "rb") as file:
+                    self.assertEqual(files["reports/0.json"], file.read())
+                manifest = json.loads(files["MANIFEST.json"])
+                self.assertEqual(manifest["Reports"][0]["Invalid"], [why])
+                self.assertNotIn("Invalid", manifest["Reports"][1])
+                self.assertEqual(manifest["Verdicts"], {"Frit": "none"})
+                self.assertIn(why.split(": ")[-1].encode(), files["SUMMARY.md"])
 
 
 if __name__ == "__main__":

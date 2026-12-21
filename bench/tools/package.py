@@ -9,14 +9,15 @@ release's SHA256SUMS. The archive holds one directory, frit-bench-VERSION, with:
 - reports/, every report as the harness wrote it, and the host check receive.py left beside
   it, if there is one
 - MANIFEST.json, each report's checksum, what it measured and the build it ran, and under
-  Invalid the runs whose measurements summarize.py leaves out. The report is kept as it was
+  Invalid what summarize.py leaves out of it. The report is kept as it was
 - SUMMARY.md, the tables summarize.py prints for the reports
 - BUDGET.md, the budget verdict for each Frit subject against BlinkBlox, as
   `summarize.py --budget` prints it
 
 Every report has to record its build, and every build has to be COMMIT, the commit the
 release is tagged at (a prefix of seven or more characters will do, and MANIFEST.json gives
-the whole of it), with nothing uncommitted. The verdict is recorded as it comes out: an archive
+the whole of it), with nothing uncommitted. A report that is not of runs, or does not say
+soundly what it is of, is refused. The verdict is recorded as it comes out: an archive
 can hold reports that give none, and MANIFEST.json says so. The same reports give the same
 archive, byte for byte.
 """
@@ -32,6 +33,7 @@ import tarfile
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evidence  # noqa: E402
 import idle  # noqa: E402
 import summarize  # noqa: E402
 
@@ -62,14 +64,17 @@ def read_reports(paths, commit):
         with open(seen[name], "rb") as file:
             data = file.read()
         try:
-            report = json.loads(data)
-        except json.JSONDecodeError as problem:
-            raise Refused(f"{seen[name]} is not JSON: {problem}") from None
+            report = evidence.read(data)
+        except evidence.Unreadable as problem:
+            raise Refused(f"{seen[name]}: {problem}") from None
+        if not isinstance(report, dict) or not report.get("Runs"):
+            raise Refused(f"{seen[name]} holds no benchmark runs")
         origin = report.get("Provenance")
         if origin is None:
             raise Refused(f"{seen[name]} does not record its build")
-        if "Runs" not in report:
-            raise Refused(f"{seen[name]} holds no benchmark runs, only {report['Subject']}")
+        problems = evidence.origin_problems(origin, report.get("Clients"))
+        if problems:
+            raise Refused(f"{seen[name]} does not record its build: {'; '.join(problems)}")
         built = origin["Build"]["Commit"]
         if not built.startswith(commit):
             raise Refused(f"{seen[name]} was built at {built[:12]}, not at {commit}")
@@ -105,9 +110,9 @@ def describe_host(name, host):
     if host is None:
         return None
     try:
-        checked = json.loads(host)
-    except json.JSONDecodeError as problem:
-        raise Refused(f"the host check of {name} is not JSON: {problem}") from None
+        checked = idle.parse_record(host)
+    except (ValueError, RecursionError) as problem:
+        raise Refused(f"the host check of {name} cannot be used: {problem}") from None
     return {
         "File": idle.host_path(f"reports/{name}"),
         "Sha256": hashlib.sha256(host).hexdigest(),
@@ -121,9 +126,9 @@ def describe(name, data, report, host):
     entry = {
         "File": f"reports/{name}",
         "Sha256": hashlib.sha256(data).hexdigest(),
-        "Subject": report["Subject"],
-        "Clients": report["Clients"],
-        "Profile": report["Profile"],
+        "Subject": report.get("Subject"),
+        "Clients": report.get("Clients"),
+        "Profile": report.get("Profile"),
         "Only": report.get("Only"),
         "Build": origin["Build"],
         "ServerEngine": origin["ServerEngine"],
@@ -132,7 +137,7 @@ def describe(name, data, report, host):
         "Machine": origin.get("Machine"),
     }
     # Left out when there are none, so the archive of the reports of a past release is the same.
-    invalid = summarize.invalid_runs(report)
+    invalid = evidence.problems(report)
     if invalid:
         entry["Invalid"] = invalid
     if host is not None:
@@ -151,7 +156,7 @@ def build_archive(version, commit, paths):
         for name, _, _, host in reports
         if host is not None
     ]
-    subjects = {report["Subject"] for _, _, report, _ in reports}
+    subjects = [report.get("Subject") for _, _, report, _ in reports]
     verdicts = {}
     budget_text = []
 

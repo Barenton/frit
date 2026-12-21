@@ -12,18 +12,19 @@ subject has one session for a workload, a cell is the median of its repeats, fol
 lowest and highest repeat. Where it has several, a cell is the median of the session medians,
 followed by the lowest and highest session median and the number of sessions.
 
-Runs are checked before they are used:
+Reports are checked before they are used:
 
-- A run the harness reported a problem with is left out, and so is one that did not start with
-  the clients its report is for or holds an invalid measurement: one that is missing, negative,
-  infinite or not a number. The report itself is never changed.
+- A report that does not say soundly what it is of is left out, and so is a run that the harness
+  reported a problem with, that did not start with the clients its report is for, or that holds
+  a measurement it cannot have made: one that is missing, negative, infinite, not a number or at
+  odds with the others. evidence.py has the rules. The report itself is never changed.
 - A subject is compared in a workload only if it was offered the same messages as the others
   and delivered them: every reliable message, and at least 99% of the unreliable ones. Where
   all of a message arrived, its checksum has to be the same too. Otherwise its cells read
   "unequal". A checksum over a part of the messages says nothing, so it is not compared.
 - Receive times read "invalid" where the timed handler did not bracket the subject's own.
 
-Reports that do not declare the same messages, and one report given twice, are refused.
+Reports that do not declare the same messages are refused, and so are two that hold the same run.
 
 What was left out, and why, is listed after the tables, followed by the build and the engine
 each session ran. Reports from different engine versions are not comparable, and a warning says
@@ -37,14 +38,18 @@ subject needs at least three sessions. The latency budget is judged on a live se
 Studio it is shown and not judged.
 
 A verdict needs both subjects at every client count either was measured at, every repeat of the
-`Short` or `Baseline` profile from each session with none left out, and every message delivered
-whole in at least one repeat of each, so that its checksum was compared. The reports
-have to be of one build, committed and with Frit's limits raised, from servers on one engine
-version and clients on one, all in Studio or all on live servers, and on one machine where
-they name it. A report with a host check beside it (receive.py --check-host) also needs the check to
-have found the machine idle. Otherwise, or when a budget is inconclusive, there is no verdict.
-The exit status is 0 inside every budget judged, 1 over a budget, and 2 with no verdict, which
-includes reports that cannot be read.
+`Short` or `Baseline` profile from each session with none left out, exactly what the mixed
+workload sends, and every message delivered whole in at least one repeat of each, so that its
+checksum was compared. Every report given has to hold a complete session. The reports have to
+be of one build, committed and with Frit's limits raised, from servers on one engine version and
+clients on one, all in Studio or all on live servers, and on one machine where they name it. A
+report with a host check beside it (receive.py --check-host) also needs the check to have found
+the machine idle. Otherwise, or when a budget is inconclusive at any client count, there is no
+verdict, whatever the others say. The exit status is 0 inside every budget judged, 1 over a
+budget, and 2 with no verdict, which includes reports that cannot be read.
+
+This finds sessions that went wrong and reports that were mixed up. It cannot tell a report that
+was made up from one that was measured.
 """
 
 import collections
@@ -56,105 +61,37 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import evidence  # noqa: E402
 import idle  # noqa: E402
 
 MICROSECONDS = 1e6
 MILLISECONDS = 1e3
-TICKS_PER_SECOND = 60
 # Below this the server was not keeping up with the tick.
-SLOW_TICKS_PER_SECOND = 0.95 * TICKS_PER_SECOND
+SLOW_TICKS_PER_SECOND = 0.95 * evidence.TICKS_PER_SECOND
 UNRELIABLE_DELIVERY = 0.99
-# A client that leaves takes its counters with it, so these workloads' totals do not close.
-CHURN_WORKLOADS = {"JoinLeave"}
+CHURN_WORKLOADS = evidence.CHURN_WORKLOADS
 SUBJECT_ORDER = ["Raw", "Zap", "Blink", "BlinkBlox", "Frit", "FritBatched"]
 BUDGET_REFERENCE = "BlinkBlox"
 BUDGET_WORKLOAD = "Mixed"
 BUDGET_SESSIONS = 3
-# The repeats a session makes in each profile that a verdict can come from, as in
-# src/shared/Workloads.luau. Smoke is for checking that the harness works.
-BUDGET_REPEATS = {"Short": 3, "Baseline": 5}
-# What a run and each of its sides have to hold. The harness writes them all in every run.
-SIDE_FIELDS = (
-    "Send Receive HandlerOrder ListenersOutside Unmatched MeasureSeconds Packets BufferBytes "
-    "MaxPacketBytes MalformedSent ScriptErrors SendKbps ReceiveKbps MemoryStartKb MemoryEndKb"
-).split()
+# The profiles that a verdict can come from. Smoke is for checking that the harness works.
+BUDGET_PROFILES = ("Short", "Baseline")
+# What the mixed workload sends, as in src/shared/Messages.luau and Workloads.luau: which side
+# sends each message, whether it is reliable, and how many a second go to or from each client.
+BUDGET_MESSAGES = {
+    "SmallCommand": ("Client", True, 10),
+    "Movement": ("Server", False, 1000),
+    "Input": ("Client", False, 60),
+    "Inventory": ("Server", True, 1),
+    "ChatToServer": ("Client", True, 1),
+    "ChatToClient": ("Server", True, 1),
+}
+# A ratio of two times is not exact in its last digits, and one on the limit is inside it.
+RATIO_ROUNDING = 1e-9
 
 
 class Refused(Exception):
     """The reports cannot be summarized together."""
-
-
-def numbers(value, path=""):
-    """Every number in a run with where it is, and what HttpService writes for one that JSON has
-    no way to write: a table of its type and its text."""
-    if isinstance(value, dict):
-        if value.get("t") == "numeric" and "v" in value:
-            yield path, value["v"]
-        else:
-            for key, inner in value.items():
-                yield from numbers(inner, f"{path}.{key}" if path else key)
-    elif isinstance(value, list):
-        for index, inner in enumerate(value):
-            yield from numbers(inner, f"{path}[{index + 1}]")
-    elif isinstance(value, (int, float)) and not isinstance(value, bool):
-        yield path, value
-
-
-def missing_fields(run, messages):
-    """The measurements a run should hold and does not."""
-    required = [("LatencyAll", field) for field in ("Count", "Median", "P99")]
-    required += [("Totals", name, field) for name in messages
-                 for field in ("Offered", "Delivered", "Digest")]
-    clients = run.get("ClientSides")
-    if not isinstance(clients, list):
-        return ["ClientSides"]
-    every_side = [("Server",)] + [("ClientSides", index) for index in range(len(clients))]
-    for side in every_side:
-        required += [(*side, field) for field in SIDE_FIELDS]
-        required += [(*side, timed, field) for timed in ("Send", "Receive")
-                     for field in ("Count", "Total", "Mean", "P99")]
-    missing = []
-    for path in required:
-        value = run
-        try:
-            for key in path:
-                value = value[key]
-        except (KeyError, IndexError, TypeError):
-            value = None
-        if value is None:
-            missing.append(".".join(str(key) for key in path))
-    return missing
-
-
-def invalid_measurements(run, messages):
-    """Why a run's measurements cannot be evaluated, as a list that is empty when they can."""
-    problems = [f"{field} is missing" for field in missing_fields(run, messages)]
-    for path, value in numbers(run):
-        if isinstance(value, str) or not math.isfinite(value):
-            problems.append(f"{path} is {value}")
-        elif value < 0:
-            problems.append(f"{path} is negative")
-    # A client that joined at the end of a churn run has measured nothing yet.
-    if not problems and run["Workload"] not in CHURN_WORKLOADS:
-        if any(side["MeasureSeconds"] == 0 for side in sides(run)):
-            problems.append("a side measured for no time")
-        if len(run["ClientSides"]) != run["Clients"]:
-            problems.append(f"{len(run['ClientSides'])} of {run['Clients']} clients reported")
-    if len(problems) > 3:
-        problems = problems[:3] + [f"{len(problems) - 3} more like it"]
-    return problems
-
-
-def invalid_runs(report):
-    """The runs of a report that cannot be evaluated, one line each."""
-    lines = []
-    for run in report["Runs"]:
-        if "Skipped" not in run:
-            problems = invalid_measurements(run, report["Messages"])
-            if problems:
-                name = f"{run.get('Workload')}, repeat {run.get('Repeat')}"
-                lines.append(f"{name}: invalid measurements: {'; '.join(problems)}")
-    return lines
 
 
 def spread(values, digits=1, note=""):
@@ -354,9 +291,24 @@ def engine_versions(report):
 
 Reports = collections.namedtuple(
     "Reports",
-    "workloads subjects tried sessions skipped load_times reliable excluded left_out unfinished "
-    "profile builds origins hosts",
+    "workloads subjects tried sessions skipped load_times messages reliable excluded left_out "
+    "unfinished profile builds origins hosts",
 )
+
+
+def read_report(path):
+    try:
+        with open(path, "rb") as file:
+            return evidence.read(file.read())
+    except OSError as problem:
+        raise Refused(f"{path} cannot be read: {problem.strerror}") from None
+    except evidence.Unreadable as problem:
+        raise Refused(f"{path}: {problem}") from None
+
+
+def times_taken(run):
+    """The times a run measured, as text. No two runs take the same ones."""
+    return json.dumps([[side["Send"], side["Receive"]] for side in sides(run)], sort_keys=True)
 
 
 def load(paths):
@@ -364,8 +316,8 @@ def load(paths):
 
     Returns the workload order, the subject order, every (workload, subject) that was tried, the
     sessions, the skips, the load times per subject, which messages are reliable, the runs that
-    were left out with how many of each (workload, subject), the reports of sessions that did not
-    finish, the profile and a line on the build of each report.
+    were left out with how many of each (workload, subject), the reports that hold no complete
+    session, the profile and a line on the build of each report.
     """
     workloads, subjects = [], []
     tried, sessions, skipped, excluded = set(), {}, {}, []
@@ -386,30 +338,22 @@ def load(paths):
         # A host check is read with its report, so a pattern that matches both can be given.
         if path.endswith(idle.HOST_SUFFIX):
             continue
-        with open(path, "rb") as file:
-            data = file.read()
-        try:
-            report = json.loads(data)
-        except ValueError as problem:
-            raise Refused(f"{path} is not JSON: {problem}") from None
-        if "Error" in report:
+        report = read_report(path)
+        if isinstance(report, dict) and "Error" in report:
             print(f"{path} failed: {report['Error']}", file=sys.stderr)
             unfinished.append(path)
             continue
-        if "Runs" not in report:
-            if "Probes" not in report:
-                unfinished.append(path)
+        if isinstance(report, dict) and "Probes" in report and "Runs" not in report:
+            continue
+        outline = evidence.outline_problems(report)
+        if outline:
+            excluded.append(f"{path}: {evidence.shortened(outline)}")
+            unfinished.append(path)
             continue
 
-        # No two sessions take the same times, so equal reports are one session.
-        digest = hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()
-        if digest in seen:
-            raise Refused(f"{seen[digest]} and {path} are the same report")
-        seen[digest] = path
-        declared = {name: message["Reliable"] for name, message in report["Messages"].items()}
         if messages is None:
-            messages = declared
-        elif declared != messages:
+            messages = report["Messages"]
+        elif report["Messages"] != messages:
             raise Refused(f"{path} does not declare the same messages as the reports before it")
 
         profiles.add(report["Profile"])
@@ -432,25 +376,28 @@ def load(paths):
             if name not in workloads:
                 workloads.append(name)
             tried.add((name, subject))
-            if "Skipped" in run:
+            if evidence.is_skip(run):
                 skipped[name, subject] = run["Skipped"]
                 continue
             problems = list(run["Problems"])
-            invalid = invalid_measurements(run, declared)
+            invalid = evidence.run_problems(run, report)
             if invalid:
-                problems.append(f"invalid measurements: {'; '.join(invalid)}")
-            if name not in CHURN_WORKLOADS and run.get("Clients") != count:
-                problems.append(f"ran with {run.get('Clients')} clients, not {count}")
+                problems.append(f"invalid measurements: {evidence.shortened(invalid)}")
+            if name not in CHURN_WORKLOADS and run["Clients"] != count:
+                problems.append(f"ran with {run['Clients']} clients, not {count}")
             if problems:
                 left_out[name, subject] += 1
                 for problem in problems:
                     excluded.append(f"{name}, {subject}, repeat {run['Repeat']}: {problem}")
-            else:
-                by_workload.setdefault(name, []).append(run)
-        only = report.get("Only")
-        if BUDGET_WORKLOAD not in {run["Workload"] for run in report["Runs"]} and (
-            only is None or BUDGET_WORKLOAD in only.split(",")
-        ):
+                continue
+            digest = hashlib.sha256(times_taken(run).encode()).digest()
+            if digest in seen:
+                raise Refused(f"{seen[digest]} and {path} hold the same run, so it is one session")
+            seen[digest] = path
+            by_workload.setdefault(name, []).append(run)
+        if report.get("Only") is None and BUDGET_WORKLOAD not in {
+            run["Workload"] for run in report["Runs"]
+        }:
             unfinished.append(path)
         for name, runs in by_workload.items():
             sessions.setdefault((name, subject), []).append(runs)
@@ -474,6 +421,7 @@ def load(paths):
         skipped,
         load_times,
         messages or {},
+        {name: message["Reliable"] for name, message in (messages or {}).items()},
         excluded,
         left_out,
         unfinished,
@@ -529,17 +477,6 @@ def unequal_work(workloads, subjects, sessions, reliable):
                         continue
                     reasons.setdefault((workload, subject), set()).add(reason)
     return reasons
-
-
-def unchecked_messages(group, reliable):
-    """The messages of which no run of the group delivered all, so that no checksum was compared."""
-    runs = all_runs(group)
-    return [
-        name
-        for name in sorted(reliable)
-        if any(run["Totals"][name]["Offered"] for run in runs)
-        and all(run["Totals"][name]["Delivered"] != run["Totals"][name]["Offered"] for run in runs)
-    ]
 
 
 def has_brackets(run, every=any):
@@ -685,11 +622,10 @@ BUDGETS = [
 def session_medians(group, extract):
     medians = []
     for session in group:
-        values = [value for value in map(extract, session) if value is not None]
-        if any(not math.isfinite(value) or value <= 0 for value in values):
+        values = list(map(extract, session))
+        if any(value is None or not math.isfinite(value) or value <= 0 for value in values):
             raise Refused("a measured time is not a positive number")
-        if values:
-            medians.append(statistics.median(values))
+        medians.append(statistics.median(values))
     return medians
 
 
@@ -698,7 +634,7 @@ def budget_verdict(subject_medians, reference_medians, allowance):
     if min(len(subject_medians), len(reference_medians)) < BUDGET_SESSIONS:
         return "inconclusive: fewer than three sessions", None
     ratio = statistics.median(subject_medians) / statistics.median(reference_medians)
-    if ratio <= 1 + allowance:
+    if ratio <= 1 + allowance or math.isclose(ratio, 1 + allowance, rel_tol=RATIO_ROUNDING):
         return "inside", ratio
     if min(subject_medians) > max(reference_medians):
         return "over", ratio
@@ -722,11 +658,13 @@ def unauthoritative(origins, hosts=()):
     machines = {origin.get("Machine") for origin in origins} - {None}
     if len(builds) > 1:
         reasons.append("the reports come from more than one build")
+    if any(origin["Build"]["Commit"] == evidence.UNKNOWN for origin in origins):
+        reasons.append("the commit of a build is unknown")
     if any(origin["Build"]["Changed"] for origin in origins):
         reasons.append("a build had uncommitted changes")
     if any(origin["Build"]["Limits"] != "raised" for origin in origins):
         reasons.append("Frit's limits were not raised, so the work is not the same")
-    if "unknown" in servers | clients:
+    if evidence.UNKNOWN in servers | clients:
         reasons.append("an engine version is unknown")
     if len(servers) > 1:
         reasons.append("the servers ran more than one engine version")
@@ -746,16 +684,44 @@ def check_budget(subject, paths):
         return judge_budget(subject, paths)
     except Refused as problem:
         print(f"No release verdict: {problem}.")
-    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as problem:
-        print(f"No release verdict: a report is malformed ({type(problem).__name__}: {problem}).")
     return 2
 
 
+def work_problems(tool, group, profile, clients):
+    """How what a subject was given to send differs from the workload the budgets are for."""
+    seconds, repeats = evidence.PROFILES[profile]
+    problems = []
+    if any([run["Repeat"] for run in session] != list(range(1, repeats + 1)) for session in group):
+        problems.append(f"a session of {tool} does not hold {repeats} repeats")
+    runs = all_runs(group)
+    for name, (_, _, rate) in BUDGET_MESSAGES.items():
+        offered = rate * seconds * clients
+        given = {run["Totals"][name]["Offered"] for run in runs} - {offered}
+        if given:
+            problems.append(f"{tool} was offered {min(given)} {name}, not {offered}")
+        # Its checksum is only compared when all of it arrived.
+        elif all(run["Totals"][name]["Delivered"] != offered for run in runs):
+            problems.append(f"no repeat of {tool} delivered all of {name}")
+    reliable = [name for name, (_, is_reliable, _) in BUDGET_MESSAGES.items() if is_reliable]
+    if any(
+        run["LatencyAll"]["Count"] != sum(run["Totals"][name]["Delivered"] for name in reliable)
+        for run in runs
+    ):
+        problems.append(f"the latency of {tool} is not that of every reliable message")
+    return problems
+
+
 def judge_budget(subject, paths):
+    if subject not in SUBJECT_ORDER or subject == BUDGET_REFERENCE:
+        raise Refused(f"{subject} is not a subject to judge against {BUDGET_REFERENCE}")
     reports = load(paths)
-    if reports.profile is not None and reports.profile not in BUDGET_REPEATS:
+    if reports.profile is not None and reports.profile not in BUDGET_PROFILES:
         raise Refused(f"the {reports.profile} profile is not one to judge by")
-    repeats = BUDGET_REPEATS.get(reports.profile)
+    declared = {name: (origin, reliable) for name, (origin, reliable, _) in BUDGET_MESSAGES.items()}
+    if reports.messages and declared != {
+        name: (message["From"], message["Reliable"]) for name, message in reports.messages.items()
+    }:
+        raise Refused(f"the messages are not those of the {BUDGET_WORKLOAD} workload")
     unequal = unequal_work(reports.workloads, reports.subjects, reports.sessions, reports.reliable)
     groups = collections.defaultdict(dict)
     for (workload, name), group in reports.sessions.items():
@@ -797,18 +763,10 @@ def judge_budget(subject, paths):
             if reports.left_out[BUDGET_WORKLOAD, name]:
                 count = reports.left_out[BUDGET_WORKLOAD, name]
                 problems.append(f"{count} {'run' if count == 1 else 'runs'} of {tool} left out")
-            elif any(
-                [run["Repeat"] for run in session] != list(range(1, repeats + 1))
-                for session in group
-            ):
-                problems.append(f"a session of {tool} does not hold {repeats} repeats")
-            unchecked = unchecked_messages(group, reports.reliable)
-            if not any(
-                total["Offered"] for run in all_runs(group) for total in run["Totals"].values()
-            ):
-                problems.append(f"{tool} was offered nothing")
-            if unchecked:
-                problems.append(f"no repeat of {tool} delivered all of {', '.join(unchecked)}")
+            else:
+                problems += work_problems(tool, group, reports.profile, int(clients.split()[0]))
+            if (BUDGET_WORKLOAD, name) in reports.skipped:
+                problems.append(f"a session of {tool} skipped it")
             if not all(has_brackets(run, all) for run in all_runs(group)):
                 problems.append(f"the receive time of {tool} is not measured")
             if (BUDGET_WORKLOAD, name) in unequal:
@@ -823,10 +781,6 @@ def judge_budget(subject, paths):
         for title, extract, allowance, live_only in BUDGETS:
             mine = session_medians(tools[subject][1], extract)
             theirs = session_medians(tools[BUDGET_REFERENCE][1], extract)
-            if not mine or not theirs:
-                print(f"- {title}: not measured")
-                undecided = True
-                continue
             verdict, ratio = budget_verdict(mine, theirs, allowance)
             if live_only and studio:
                 verdict = "not judged, since not every session ran on a live server"
@@ -844,16 +798,19 @@ def judge_budget(subject, paths):
     hosts = [host for name, host in reports.hosts if name in (subject, BUDGET_REFERENCE)]
     reasons = unauthoritative(origins, hosts)
     if reports.unfinished:
-        reasons.append(f"a session did not finish: {', '.join(reports.unfinished)}")
+        reasons.append(f"no complete session is in {', '.join(reports.unfinished)}")
+    unknown = {name for name, _ in reports.origins} - set(SUBJECT_ORDER)
+    if unknown:
+        reasons.append(f"there is no subject {', '.join(sorted(unknown))}")
     if reasons:
         print("No release verdict: " + "; ".join(reasons) + ".")
+        return 2
+    if undecided:
+        print("No release verdict: a budget is inconclusive.")
         return 2
     if over:
         print("Verdict: over budget.")
         return 1
-    if undecided:
-        print("No release verdict: a budget is inconclusive.")
-        return 2
     print("Verdict: inside every budget judged here.")
     return 0
 
