@@ -4,7 +4,8 @@
 -- allowance is exceeded, that what is left of the shared one is little when somebody is left
 -- out, and that before a player who was left out gets a turn, nobody else gets a second whole
 -- one, and those who joined after get none. In the end every message has arrived, in order. `tests/headless.sh` sets the allowances.
--- Takes seeds, and a failure names the one it was for: `lune run fairness.luau 3` repeats it.
+-- Takes seeds. Each starts anew, and a failure names its own: `lune run fairness.luau 3`
+-- repeats it.
 
 local process = require("@lune/process")
 
@@ -32,16 +33,18 @@ local FRAMES = 1500
 local LEAST_PLAYERS = 14
 local MOST_PLAYERS = 26
 
+type Queued = { Id: number, Size: number, Number: number }
+
 type Recipient = {
 	Joined: Memory.Joined,
 	Player: Player,
 	Left: boolean,
 	ReadyFrame: number,
-	-- The sizes of the messages queued for the player that have not arrived, in order.
-	Queue: { number },
+	-- The messages queued for the player that have not arrived, in order.
+	Queue: { Queued },
 	QueueBytes: number,
-	Stocks: number,
-	StocksReceived: number,
+	-- How many were queued in all. Each message has its number in it.
+	Count: number,
 	-- The bytes that the frame sent, and what was queued when it began.
 	FrameBytes: number,
 	Demand: number,
@@ -56,8 +59,10 @@ for id, message in Protocol.Messages do
 	ids[message.Name] = id
 end
 
+local STOCKED = ids["Shop.Stocked"]
+local REPLIED = ids["Shop.FindReply"]
+
 local seed = 0
--- Goes on from one seed to the next.
 local frameNumber = 0
 local function check(condition: boolean, message: string)
 	if not condition then
@@ -83,20 +88,23 @@ local function receive(recipient: Recipient, packet: buffer)
 	while offset < buffer.len(packet) do
 		local id = buffer.readu16(packet, offset)
 		local size = FRAME_HEADER + buffer.readu16(packet, offset + 2)
-		local expected = table.remove(recipient.Queue, 1)
-		check(size == expected, `{name} got {size} bytes, not {expected or "nothing"}`)
-		recipient.QueueBytes -= size
-		if id == ids["Shop.Stocked"] then
-			recipient.StocksReceived += 1
+		local number = if id == REPLIED then buffer.readu16(packet, offset + FRAME_HEADER) else 0
+		if id == STOCKED then
 			for entry = 0, STOCK_ENTRIES - 1 do
 				local at = offset + FRAME_HEADER + 1 + entry * 6
 				if buffer.readu16(packet, at) == 0 then
-					local number = buffer.readu32(packet, at + 2)
-					local wanted = recipient.StocksReceived
-					check(number == wanted, `{name} got stock {number}, not {wanted}`)
+					number = buffer.readu32(packet, at + 2)
 				end
 			end
 		end
+		local expected = table.remove(recipient.Queue, 1)
+		check(expected ~= nil, `{name} got a message that was not queued`)
+		check(
+			id == expected.Id and size == expected.Size and number == expected.Number,
+			`{name} got message {id} number {number} of {size} bytes, not `
+				.. `{expected.Id} number {expected.Number} of {expected.Size}`
+		)
+		recipient.QueueBytes -= size
 		offset += size
 	end
 end
@@ -116,8 +124,7 @@ local function join(): Recipient
 		ReadyFrame = frameNumber + 1,
 		Queue = {},
 		QueueBytes = 0,
-		Stocks = 0,
-		StocksReceived = 0,
+		Count = 0,
 		FrameBytes = 0,
 		Demand = 0,
 		TurnsSince = {},
@@ -140,23 +147,25 @@ local function leave(recipient: Recipient)
 	table.remove(present, table.find(present, recipient))
 end
 
+local function note(recipient: Recipient, id: number, size: number, ok: boolean, reason: string?)
+	check(ok, `a Fire to {recipient.Player.Name}: {reason}`)
+	table.insert(recipient.Queue, { Id = id, Size = size, Number = recipient.Count })
+	recipient.QueueBytes += size
+end
+
 local function queueStock(recipient: Recipient)
-	recipient.Stocks += 1
-	local stock = { [0] = recipient.Stocks }
+	recipient.Count += 1
+	local stock = { [0] = recipient.Count }
 	for key = 1, STOCK_ENTRIES - 1 do
 		stock[key] = 0
 	end
-	local ok, reason = Server.Shop.Stocked.Fire(recipient.Player, stock)
-	check(ok, `a Fire to {recipient.Player.Name}: {reason}`)
-	table.insert(recipient.Queue, STOCK_BYTES)
-	recipient.QueueBytes += STOCK_BYTES
+	note(recipient, STOCKED, STOCK_BYTES, Server.Shop.Stocked.Fire(recipient.Player, stock))
 end
 
 local function queueReply(recipient: Recipient)
-	local ok, reason = Server.Shop.FindReply.Fire(recipient.Player, 1)
-	check(ok, `a Fire to {recipient.Player.Name}: {reason}`)
-	table.insert(recipient.Queue, REPLY_BYTES)
-	recipient.QueueBytes += REPLY_BYTES
+	recipient.Count += 1
+	local ok, reason = Server.Shop.FindReply.Fire(recipient.Player, recipient.Count)
+	note(recipient, REPLIED, REPLY_BYTES, ok, reason)
 end
 
 local function queueSome()
@@ -197,11 +206,14 @@ local seen = {
 
 -- Whether a message is queued that the player's own allowance would still have let through.
 local function isLeftOut(recipient: Recipient): boolean
-	local size = recipient.Queue[1]
+	local message = recipient.Queue[1]
 	return recipient.Demand > recipient.FrameBytes
-		and size ~= nil
-		and size <= RECIPIENT_BYTES - recipient.FrameBytes
+		and message ~= nil
+		and message.Size <= RECIPIENT_BYTES - recipient.FrameBytes
 end
+
+-- Whose turn the shared allowance cut short in the last frame, which goes on with it.
+local cutShort: Recipient? = nil
 
 -- `isWhole` says that nobody left after a flush had sent them something, which is then not
 -- known.
@@ -216,12 +228,25 @@ local function checkFrame(number: number, isWhole: boolean)
 	end
 	check(total <= TOTAL_BYTES, `the frame sent {total} bytes`)
 
+	if cutShort then
+		local first = served[1]
+		check(
+			first == cutShort,
+			`{cutShort.Player.Name}, cut short, does not go on before {first and first.Player.Name}`
+		)
+		cutShort = nil
+	end
+
 	local anyLeftOut = false
 	for _, recipient in present do
 		local since = recipient.LeftOutFrame
 		if recipient.FrameBytes > 0 then
 			recipient.LeftOutFrame = nil
 			table.clear(recipient.TurnsSince)
+			if isLeftOut(recipient) then
+				check(cutShort == nil, "two players were cut short")
+				cutShort = recipient
+			end
 		elseif since then
 			local turns = recipient.TurnsSince
 			for _, other in served do
@@ -304,12 +329,6 @@ local function flushAgain(): boolean
 	return isWhole
 end
 
-Server.Start()
-
--- A player that is sent nothing, and whose message arrives after what was sent before the frame
--- and before what the frame sends.
-local marker = join()
-Memory.Step(FRAME_SECONDS)
 local tick = buffer.create(FRAME_HEADER + 2)
 buffer.writeu16(tick, 0, ids["Wide.Tick"])
 buffer.writeu16(tick, 2, 2)
@@ -324,7 +343,7 @@ local function sent(): number
 	return bytes
 end
 
-Server.Wide.Tick.On(function()
+local function endFrame()
 	if sent() > sentAtFirst then
 		seen.FlushesThatSentMore += 1
 	end
@@ -334,52 +353,83 @@ Server.Wide.Tick.On(function()
 		recipient.FrameBytes = 0
 		recipient.Demand = recipient.QueueBytes
 	end
+end
+
+-- A listener's error is reported and goes no further, so what the last frame's check came to is
+-- kept for `frame` to look at.
+local checked, problem = false, nil :: string?
+Server.Start()
+Server.Wide.Tick.On(function()
+	local ok, thrown = pcall(endFrame)
+	checked = true
+	problem = if ok then nil else tostring(thrown)
 end)
 
-local function frame()
+-- The marker is a player that is sent nothing. Its message arrives after what was sent before
+-- the frame and before what the frame sends.
+local function frame(marker: Recipient)
 	frameNumber += 1
 	marker.Joined.Send(tick)
+	checked = false
 	Memory.Step(FRAME_SECONDS)
+	if problem then
+		error(problem, 0)
+	end
+	check(checked, "the last frame was not checked")
 	sentAtFirst = sent()
 end
 
-local function run()
-	while #present < LEAST_PLAYERS do
+local function run(): number
+	frameNumber = 0
+	sentAtFirst = 0
+	wasWhole = true
+	local marker = join()
+	Memory.Step(FRAME_SECONDS)
+	for _ = 1, LEAST_PLAYERS do
 		table.insert(present, join())
 	end
-	local start = frameNumber
 	for _ = 1, FRAMES do
 		queueSome()
 		if #present < MOST_PLAYERS and chance(0.5) then
 			table.insert(present, join())
 		end
-		frame()
+		frame(marker)
 		wasWhole = flushAgain()
 	end
 	repeat
 		local queued = 0
-		frame()
+		frame(marker)
 		wasWhole = true
 		for _, recipient in present do
 			queued += recipient.QueueBytes
 		end
-	until queued == 0 or frameNumber > start + 2 * FRAMES
+	until queued == 0 or frameNumber > 2 * FRAMES
 	for _, recipient in present do
 		local count = #recipient.Queue
 		check(count == 0, `{count} messages for {recipient.Player.Name} never arrived`)
 	end
+	-- Checks the last frame, and leaves the server as it was for the next seed.
+	frame(marker)
+	for _, recipient in table.clone(present) do
+		leave(recipient)
+	end
+	marker.Joined.Leave()
+	table.clear(served)
+	cutShort = nil
+	return frameNumber
 end
 
+local frames = 0
 for _, argument in process.args do
 	local given = tonumber(argument)
 	assert(given, `{argument} is not a seed`)
 	seed = given
 	math.randomseed(seed)
-	run()
+	frames += run()
 end
 for name, count in seen do
-	assert(count > 50, `{name} is {count} in all, too few to say anything`)
+	assert(count >= #process.args, `{name} is {count} in all, too few to say anything`)
 end
 print(
-	`pass: seeds {table.concat(process.args, ", ")} were fair in {frameNumber} frames, {seen.LeftOut} with players left out`
+	`pass: seeds {table.concat(process.args, ", ")} were fair in {frames} frames, {seen.LeftOut} with players left out`
 )

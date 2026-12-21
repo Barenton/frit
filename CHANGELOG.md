@@ -21,7 +21,7 @@ Test builds:
 - A packet keeps the instances it was sent with when the test changes the list
   afterwards.
 - A player who left is no longer held by the test build, and `Memory.Step` no
-  longer counts packets that reached nobody.
+  longer counts packets for one.
 
 ## v0.3.0
 
