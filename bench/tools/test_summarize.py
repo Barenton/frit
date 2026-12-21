@@ -449,6 +449,15 @@ class Budget(unittest.TestCase):
         self.assertEqual(evidence.summary_problems(lowest, "Latency"), [])
         self.assertEqual(evidence.counts_around(lowest, 5e-324), (7, 7))
 
+    def test_a_total_limits_how_many_times_are_shorter(self):
+        # The total has no room for more long times than the eight, so 142 are under 6 ms.
+        groups = [[0] * 74 + [0.004] * 68 + [0.010] * 8, [0.006] * 45]
+        summaries = [summary_of(group) for group in groups]
+        pooled = summary_of(groups[0] + groups[1])
+        self.assertEqual(pooled["P95"], 0.006)
+        self.assertTrue(evidence.is_pooled(pooled, summaries))
+        self.assertFalse(evidence.is_pooled(pooled | {"P95": 0.010}, summaries))
+
     def test_a_subject_has_the_handlers_it_is_known_to_have(self):
         raw = session("Raw")
         self.assertEqual(self.judge(sessions() + [raw])[0], 0)
