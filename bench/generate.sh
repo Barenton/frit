@@ -10,7 +10,8 @@ blink blink --yes --quiet
 blinkblox blinkblox --yes --quiet
 
 cd ..
-frit="cargo run --quiet --release --manifest-path ../Cargo.toml --"
+# FRIT names a frit binary to use instead of building one.
+frit=${FRIT:-"cargo run --quiet --release --manifest-path ../Cargo.toml --"}
 if [ "${FRIT_LIMITS:-raised}" = default ]; then
 	# Frit as it ships: the same schema without its rates, and a configuration that
 	# leaves every limit alone.

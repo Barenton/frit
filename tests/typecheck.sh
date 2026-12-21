@@ -1,9 +1,10 @@
 #!/bin/sh
 # Type checks the fixtures' generated output, the Studio test project, the examples of the
-# guide and the recipes, the headless project's test build and the wide-message benchmark
-# under both of Luau's solvers, and checks that both refuse a decoder whose values have the
-# wrong types. Needs rojo, luau-lsp and a Rust toolchain. Set ROBLOX_DEFINITIONS to a Roblox
-# definitions file to skip the download.
+# guide and the recipes, the headless project's test build, the benchmark harness and the
+# wide-message benchmark under both of Luau's solvers, and checks that both refuse a decoder
+# whose values have the wrong types. Needs rojo, luau-lsp, the three compilers the harness
+# compares Frit with and a Rust toolchain. Set ROBLOX_DEFINITIONS to a Roblox definitions
+# file to skip the download.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -42,6 +43,13 @@ check() {
 check tests/fixtures/edge src
 check tests/fixtures/game src
 check tests/studio src ../fixtures/scale/src ../fixtures/domains/src
+
+# The harness, with every subject generated. The other compilers' output is theirs, and
+# Blink's has an error under the new solver, so only what it reports on Frit's output and
+# the harness's own scripts counts.
+FRIT="$frit" sh bench/generate.sh
+check bench --ignore '**/generated/zap/**' --ignore '**/generated/blink/**' \
+	--ignore '**/generated/blinkblox/**' src
 
 # The guide's project, built the way the guide says. Its Luau examples are numbered in the
 # order they appear: the server script, three fragments of one, the client script and one

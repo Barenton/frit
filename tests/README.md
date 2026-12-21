@@ -64,9 +64,11 @@ selene target/tmp/shapes
 `typecheck.sh` runs Luau's type checker, under both solvers, on the four
 fixtures' output, on the Studio test project and on the project the
 [guide](../docs/guide.md) builds, with the guide's Luau examples as its
-scripts. The [recipes](../docs/recipes.md) are checked the same way. It
-downloads a Roblox definitions file unless `ROBLOX_DEFINITIONS`
-names one.
+scripts. The [recipes](../docs/recipes.md) are checked the same way, and so
+is the [benchmark harness](../bench/README.md) with every subject generated,
+which needs Zap, Blink and BlinkBlox from `rokit.toml`. Errors in what those
+three generate are not counted. It downloads a Roblox definitions file unless
+`ROBLOX_DEFINITIONS` names one.
 
 ## Headless test
 
