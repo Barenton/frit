@@ -2,6 +2,7 @@
 # Prints the commit of this checkout and whether its files are other than that commit's, as in
 # `0123... false`. Outside a checkout, such as in a source archive, that is `unknown true`.
 set -eu
+unset CDPATH
 cd "$(dirname "$0")/.."
 # A hook and some tools set these, which have Git look at another repository.
 unset $(git rev-parse --local-env-vars 2>/dev/null)

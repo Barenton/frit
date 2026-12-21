@@ -8,6 +8,7 @@
 # what Cargo says it is, and callers run it themselves, since `cargo run` can be configured to
 # run something else.
 set -eu
+unset CDPATH
 rm -rf "$2"
 mkdir -p "$2"
 CARGO_TARGET_DIR=$(cd "$2" && pwd)

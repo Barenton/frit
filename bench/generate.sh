@@ -2,10 +2,13 @@
 # Compiles the benchmark schemas with each tool into bench/generated.
 set -eu
 
-cd "$(dirname "$0")/schemas"
+# Set, it could have `cd` go to another checkout.
+unset CDPATH
+cd "$(dirname "$0")"
 # Without Build.luau the place cannot be built, so a run that fails part of the way leaves
 # nothing that says it is a build of this commit.
-rm -rf ../generated
+rm -rf generated
+cd schemas
 mkdir -p ../generated/zap ../generated/blink ../generated/blinkblox
 
 zap zap.zap

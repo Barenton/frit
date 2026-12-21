@@ -55,7 +55,10 @@ class Builds(unittest.TestCase):
         tools = self.root / "tools"
         tools.mkdir()
         for name in ("zap", "blink", "blinkblox", "rojo"):
-            (tools / name).write_text("#!/bin/sh\n")
+            (tools / name).write_text(
+                '#!/bin/sh\n[ "$1" != build ] || echo place >"$4"\n' if name == "rojo"
+                else "#!/bin/sh\n"
+            )
             (tools / name).chmod(0o755)
         self.environment = {
             name: value for name, value in os.environ.items()
@@ -177,10 +180,24 @@ class Builds(unittest.TestCase):
                 self.run_in("git", "checkout", "-q", self.commits["third"])
                 attributes.write_text("")
                 self.run_in("sh", "bench/wide/studio.sh", self.commits["first"], place)
+                self.assertTrue(os.path.exists(place))
                 if left_out:
                     attributes.write_text(f"{left_out} export-ignore\n")
                 self.fails("sh", "bench/wide/studio.sh", revision, place)
                 self.assertFalse((self.root / "bench/wide/studio/generated/Builds.luau").exists())
+                self.assertFalse(os.path.exists(place))
+
+    def test_builds_the_checkout_it_is_run_in(self):
+        self.build()
+        other = self.root.parent / "other"
+        shutil.copytree(self.root, other)
+        self.build(CDPATH=str(other))
+        self.assertTrue((other / "bench/generated/Build.luau").exists())
+        # And clears that one only.
+        (self.root / "bench/schemas/frit.frit").unlink()
+        self.fails("sh", "bench/generate.sh", CDPATH=str(other))
+        self.assertFalse((self.root / "bench/generated/Build.luau").exists())
+        self.assertTrue((other / "bench/generated/Build.luau").exists())
 
     def test_the_commit_is_that_of_the_files_that_are_compiled(self):
         other = self.root.parent / "other"

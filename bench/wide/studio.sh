@@ -4,13 +4,20 @@
 # working tree. Takes the revision and the place to write, frit-wide.rbxl by default. Needs a
 # Rust toolchain and rojo.
 set -eu
+unset CDPATH
 start=$(pwd)
 cd "$(dirname "$0")/../.."
 work=$(pwd)/target/wide-studio
 studio=bench/wide/studio
 generated=$studio/generated
+place=${2:-frit-wide.rbxl}
+case $place in
+/*) ;;
+*) place="$start/$place" ;;
+esac
 # First, so that a build that fails leaves none that could be taken for it.
 rm -rf "$generated"
+rm -f "$place"
 
 # As in bench/commit.sh.
 unset $(git rev-parse --local-env-vars)
@@ -18,11 +25,6 @@ export GIT_NO_REPLACE_OBJECTS=1
 base=${1:-main}
 # In full: a branch can have the name of a short one.
 revision=$(git rev-parse --verify "$base^{commit}")
-place=${2:-frit-wide.rbxl}
-case $place in
-/*) ;;
-*) place="$start/$place" ;;
-esac
 
 # Frit at the baseline revision, built from a copy of that tree.
 rm -rf "$work/base-src"

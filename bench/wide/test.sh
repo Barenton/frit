@@ -2,6 +2,7 @@
 # Runs the wide-message benchmark for a few steps and checks what each row says it measured:
 # one packet a step, or two for the messages that do not fit one.
 set -eu
+unset CDPATH
 cd "$(dirname "$0")/../.."
 rows=$(sh bench/wide/run.sh 5)
 printf '%s\n' "$rows" | awk '

@@ -2,6 +2,7 @@
 # Builds the wide-message benchmark and runs it under Lune. Takes the number of steps a
 # case, 300 by default. Needs lune and a Rust toolchain.
 set -eu
+unset CDPATH
 cd "$(dirname "$0")/../.."
 
 # The pinned tools only run from inside the repository.
