@@ -59,11 +59,11 @@ these in its place.
 | Member | Does |
 | --- | --- |
 | `Memory.Player` | The one player. The server sees it as already in the game. It is a table with `Name` and `UserId`, and a test can add what its code reads from a player, such as a `GetAttribute` function. |
-| `Memory.Step(seconds: number?): number` | Runs one frame: moves the clock on by `seconds`, runs the timers that came due, lets both sides flush, and delivers the packets that were waiting. Returns how many packets it delivered. What listeners send in answer waits for the next frame. A frame cannot run inside another: called from a listener, a callback or a timer, `Step` throws, and so does the frame it was called in, once it is over. |
+| `Memory.Step(seconds: number?): number` | Runs one frame: moves the clock on by `seconds`, runs the timers that came due, lets both sides flush, and delivers the packets that were waiting. Returns how many packets it delivered, without those whose sender or recipient had gone. What listeners send in answer waits for the next frame. A frame cannot run inside another: called from a listener, a callback or a timer, `Step` throws, and so does the frame it was called in, once it is over. |
 | `Memory.Settle()` | Runs frames without moving the clock until one passes with nothing to deliver. |
 | `Memory.Spawn(callback, ...): Results` | Calls a function that may yield, such as `StartAsync` or `CallAsync`. The table it returns holds what the function returned once it has, and `n` is 0 until then. An error it throws after it has waited is thrown by the `Step` or `Settle` it happened in, once the frame is over. |
 | `Memory.Leave()` | Takes the player out of the game, as the server sees a disconnect. |
-| `Memory.AddPlayer(receive): Joined` | Brings in another player, which has no client: the test speaks for it. `receive(packet, reliable, references)` is called with each packet the server sends it, in the frame it arrives. `Joined.Player` is the player, `Joined.Send(packet, references?)` and `Joined.SendUnreliable(packet)` send raw packets that arrive in the next frame, and `Joined.Leave()` takes it out of the game. Its handshake and everything else it sends are the test's to write, in the [wire format](spec/wire.md). |
+| `Memory.AddPlayer(receive): Joined` | Brings in another player, which has no client: the test speaks for it. `receive(packet, reliable, references)` is called with each packet the server sends it, in the frame it arrives. An error it throws is thrown by that `Step` or `Settle`, once the frame is over. `Joined.Player` is the player, `Joined.Send(packet, references?)` and `Joined.SendUnreliable(packet)` send raw packets that arrive in the next frame, and `Joined.Leave()` takes it out of the game. Its handshake and everything else it sends are the test's to write, in the [wire format](spec/wire.md). |
 | `Memory.Clock(): number` | The clock, in seconds. It starts at 0. |
 
 Time is the test's: a request's timeout, the client's startup deadline and
@@ -83,9 +83,12 @@ back to stay inside the [packet budget](spec/runtime.md#batching-and-flushing).
   together.
 - The runtime has to provide `warn`, which Lune does. Roblox's datatypes are
   not defined outside Roblox, so a message that carries a `Vector3`, a
-  `CFrame`, a `Color3` or another of them cannot be sent, and neither can
-  one with an [Instance reference](spec/schema.md#instance-references).
-  Events without them in the same schema work.
+  `CFrame`, a `Color3` or another of them cannot be sent. Events without them
+  in the same schema work.
+- An [Instance reference](spec/schema.md#instance-references) needs an
+  instance that passes its class check. Lune's `@lune/roblox` library makes
+  ones that do, such as `Instance.new("Part")`. They always arrive, where in
+  a game one that the other side does not have arrives as nil.
 - Engine behavior is not reproduced: packet size limits enforced by the
   engine, replication order and throttling are Studio's to show.
 

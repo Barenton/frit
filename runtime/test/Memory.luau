@@ -52,14 +52,17 @@ local nowSeconds = 0
 local timers: { Timer } = {}
 -- What is on its way to the other side: packets, and notices that a scope appeared or
 -- went away.
-local packets: { () -> () } = {}
-local notices: { () -> () } = {}
+-- Each returns whether it reached anyone.
+local packets: { () -> boolean } = {}
+local notices: { () -> boolean } = {}
 local inGame = true
 
--- The players a test joined, in the order they joined, and what each is handed.
+-- The players a test joined that are in the game, in the order they joined, and what each is
+-- handed. `known` also has those that left while something refers to them, which are still players.
 local joined: { Player } = {}
 local receivers: { [Player]: Received } = {}
-local present: { [Player]: boolean } = {}
+local known: { [Player]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local lastNumber = 1
 
 -- What the server opened, and whether clients can see it yet.
 local opened: Scope? = nil
@@ -72,9 +75,10 @@ local clientScope: Scope? = nil
 local waiters: { Waiter } = {}
 local onLost: (() -> ())? = nil
 
--- What threads that a transport resumed have thrown since the last frame ended.
+-- What has been thrown since the last frame ended by code the frame goes on after.
 local failures: { string } = {}
 local inFrame = false
+local NESTED_FRAME = "Step and Settle cannot run inside a frame, as from a listener"
 
 local function resume(thread: thread, ...: any)
 	local ok, problem = coroutine.resume(thread, ...)
@@ -83,13 +87,21 @@ local function resume(thread: thread, ...: any)
 	end
 end
 
--- Resumes a caller of the client's. The engine's scheduler keeps a thread's error from the
--- code that resumed it, and so does this: the transport goes on, and the frame throws the
--- error when it is over.
+-- Keeps an error for the frame to throw when it is over. A frame refused inside another was
+-- kept when it was refused.
+local function keepFailure(problem: string)
+	if #failures == 0 or not string.find(problem, NESTED_FRAME, 1, true) then
+		table.insert(failures, problem)
+	end
+end
+
+-- Resumes a caller of the client's, or runs what a test gave to receive packets. The engine's
+-- scheduler keeps a thread's error from the code that resumed it, and so does this: the
+-- transport goes on, and the frame throws the error when it is over.
 local function resumeCaller(thread: thread, ...: any)
 	local ok, problem = coroutine.resume(thread, ...)
 	if not ok then
-		table.insert(failures, debug.traceback(thread, tostring(problem)))
+		keepFailure(debug.traceback(thread, tostring(problem)))
 	end
 end
 
@@ -119,12 +131,13 @@ local function newSignal(): (Signal, (...any) -> ())
 	return signal, fire
 end
 
--- A remote call copies what it carries, so a packet never shares memory with its sender.
-local function copy(packet: buffer): buffer
+-- A remote call copies what it carries, so a packet never shares memory with its sender. The
+-- instances in `references` stay the same ones, in a list of the packet's own.
+local function copy(packet: buffer, references: any): (buffer, any)
 	local size = buffer.len(packet)
 	local copied = buffer.create(size)
 	buffer.copy(copied, 0, packet, 0, size)
-	return copied
+	return copied, if type(references) == "table" then table.clone(references) else references
 end
 
 local function newChannel(isReliable: boolean): Channel
@@ -145,47 +158,51 @@ local function newChannel(isReliable: boolean): Channel
 		packet: buffer,
 		references: any
 	)
-		local receive = receivers[recipient]
-		if recipient ~= player and not receive then
+		if recipient ~= player and not known[recipient] then
 			error("not a player of the test build's", 2)
 		end
-		local sent = copy(packet)
-		if receive then
+		local sent, instances = copy(packet, references)
+		if recipient ~= player then
 			table.insert(packets, function()
-				if present[recipient] and (reliable == channel or unreliable == channel) then
-					receive(sent, isReliable, references)
+				local receive = receivers[recipient]
+				if not receive or not (reliable == channel or unreliable == channel) then
+					return false
 				end
+				resumeCaller(coroutine.create(receive), sent, isReliable, instances)
+				return true
 			end)
 			return
 		end
 		table.insert(packets, function()
-			if arrives() then
-				if references == nil then
-					fireClientEvent(sent)
-				else
-					fireClientEvent(sent, references)
-				end
+			if not arrives() then
+				return false
 			end
+			if instances == nil then
+				fireClientEvent(sent)
+			else
+				fireClientEvent(sent, instances)
+			end
+			return true
 		end)
 	end
 	function server.FireAllClients(self: ServerRemote, packet: buffer, references: any)
 		self:FireClient(player, packet, references)
 		for _, other in joined do
-			if present[other] then
-				self:FireClient(other, packet, references)
-			end
+			self:FireClient(other, packet, references)
 		end
 	end
 	function client.FireServer(_self: ClientRemote, packet: buffer, references: any)
-		local sent = copy(packet)
+		local sent, instances = copy(packet, references)
 		table.insert(packets, function()
-			if arrives() then
-				if references == nil then
-					fireServerEvent(player, sent)
-				else
-					fireServerEvent(player, sent, references)
-				end
+			if not arrives() then
+				return false
 			end
+			if instances == nil then
+				fireServerEvent(player, sent)
+			else
+				fireServerEvent(player, sent, instances)
+			end
+			return true
 		end)
 	end
 	channel = { Server = server, Client = client, ToServer = fireServerEvent }
@@ -241,6 +258,7 @@ local function publish(scope: Scope)
 				give(waiter)
 			end
 		end
+		return true
 	end)
 end
 
@@ -257,21 +275,17 @@ local function closeScope(scope: Scope)
 		if lost and clientScope == scope then
 			lost()
 		end
+		return true
 	end)
 end
 
 local function isPlayer(value: unknown): boolean
-	return (value :: any) == player or receivers[value :: any] ~= nil
+	return (value :: any) == player or known[value :: any] ~= nil
 end
 
 local function getPlayers(): { Player }
 	local players: { Player } = if inGame then { player } else {}
-	for _, other in joined do
-		if present[other] then
-			table.insert(players, other)
-		end
-	end
-	return players
+	return table.move(joined, 1, #joined, #players + 1, players)
 end
 
 local function await(scopeName: string, isUnreliable: boolean, found: (remote: any) -> ())
@@ -347,12 +361,15 @@ local function nextDue(): Timer?
 	return due
 end
 
--- Delivers what was waiting when it was called, and not what that sets off.
-local function deliver(waiting: { () -> () }): number
-	local count = #waiting
-	for _ = 1, count do
-		local arrive = table.remove(waiting, 1) :: () -> ()
-		arrive()
+-- Delivers what was waiting when it was called, and not what that sets off. Returns how many
+-- of them reached anyone.
+local function deliver(waiting: { () -> boolean }): number
+	local count = 0
+	for _ = 1, #waiting do
+		local arrive = table.remove(waiting, 1) :: () -> boolean
+		if arrive() then
+			count += 1
+		end
 	end
 	return count
 end
@@ -378,7 +395,7 @@ local function traced(problem: unknown): string
 end
 
 -- One frame: moves the clock on by `seconds`, runs the timers that are due, lets both
--- sides flush, and delivers what was waiting. Returns how many packets that was, and how
+-- sides flush, and delivers what was waiting. Returns how many packets arrived, and how
 -- many notices. What the frame's listeners send in answer waits for the next one.
 --
 -- A frame cannot run inside another, from a listener, a callback or a timer. The engine
@@ -387,15 +404,14 @@ end
 -- place of what is left of it.
 local function frame(seconds: number): (number, number)
 	if inFrame then
-		local problem = "Step and Settle cannot run inside a frame, as from a listener"
-		table.insert(failures, debug.traceback(problem, 2))
-		error(problem, 2)
+		table.insert(failures, debug.traceback(NESTED_FRAME, 2))
+		error(NESTED_FRAME, 2)
 	end
 	inFrame = true
 	local ran, delivered, noticed = xpcall(runFrame, traced, seconds)
 	inFrame = false
 	if not ran then
-		error(delivered, 0)
+		keepFailure(tostring(delivered))
 	end
 	if #failures > 0 then
 		local problem = table.concat(failures, "\n")
@@ -448,26 +464,28 @@ local function sendFrom(from: Player, channel: Channel?, packet: buffer, referen
 	if not channel then
 		error("the server has no remote of that kind open", 3)
 	end
-	local sent = copy(packet)
+	local sent, instances = copy(packet, references)
 	table.insert(packets, function()
-		if present[from] and (reliable == channel or unreliable == channel) then
-			if references == nil then
-				channel.ToServer(from, sent)
-			else
-				channel.ToServer(from, sent, references)
-			end
+		if not receivers[from] or not (reliable == channel or unreliable == channel) then
+			return false
 		end
+		if instances == nil then
+			channel.ToServer(from, sent)
+		else
+			channel.ToServer(from, sent, instances)
+		end
+		return true
 	end)
 end
 
 -- Brings in a player that the test speaks for. `receive` is called with each packet the
 -- server sends it, in the frame the packet arrives.
 local function addPlayer(receive: Received): Joined
-	local number = #joined + 2
-	local joining = ({ Name = `Player{number}`, UserId = number } :: any) :: Player
+	lastNumber += 1
+	local joining = ({ Name = `Player{lastNumber}`, UserId = lastNumber } :: any) :: Player
 	table.insert(joined, joining)
 	receivers[joining] = receive
-	present[joining] = true
+	known[joining] = true
 	firePlayerAdded(joining)
 	local handle: Joined = {
 		Player = joining,
@@ -478,8 +496,10 @@ local function addPlayer(receive: Received): Joined
 			sendFrom(joining, unreliable, packet, nil)
 		end,
 		Leave = function()
-			if present[joining] then
-				present[joining] = false
+			local index = table.find(joined, joining)
+			if index then
+				table.remove(joined, index)
+				receivers[joining] = nil
 				firePlayerRemoving(joining)
 			end
 		end,
