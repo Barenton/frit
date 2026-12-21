@@ -3,7 +3,8 @@
 -- players leaving between frames: before the recipient the next frame starts with, that one
 -- itself, after it, several at once, and every one from it to the end, which wraps the next
 -- frame round to the first. Then the server's total queue limit, which shows that a player who
--- left gave back what was queued for them. `tests/headless.sh` runs it.
+-- left gave back what was queued for them. Between the two, players whose messages use up
+-- both allowances to the byte. `tests/headless.sh` runs it.
 
 local Memory = require("./net/Memory")
 local Protocol = require("./net/shared/Protocol")
@@ -141,16 +142,20 @@ local function leave(recipient: Recipient)
 	check(not Server.IsReady(recipient.Player), `{nameOf(recipient)} is ready after leaving`)
 end
 
+local function queue(recipient: Recipient)
+	recipient.Sent += 1
+	local stock = { [0] = recipient.Sent }
+	for key = 1, STOCK_ENTRIES - 1 do
+		stock[key] = 0
+	end
+	local ok, reason = Server.Shop.Stocked.Fire(recipient.Player, stock)
+	check(ok, `a Fire to {nameOf(recipient)}: {reason}`)
+end
+
 local function topUp()
 	for _, recipient in present() do
 		while pending(recipient) < QUEUED do
-			recipient.Sent += 1
-			local stock = { [0] = recipient.Sent }
-			for key = 1, STOCK_ENTRIES - 1 do
-				stock[key] = 0
-			end
-			local ok, reason = Server.Shop.Stocked.Fire(recipient.Player, stock)
-			check(ok, `a Fire to {nameOf(recipient)}: {reason}`)
+			queue(recipient)
 		end
 	end
 end
@@ -349,6 +354,135 @@ for _, recipient in present() do
 	check(pending(recipient) == 0, `{nameOf(recipient)} is still waiting for {pending(recipient)}`)
 end
 print(`pass: {#present()} players received all they were sent, in order`)
+
+-- Messages that come to a recipient's allowance to the byte, so that the thirty-two a frame
+-- serves use up the shared allowance with the last one's own. That one was served in full, and
+-- the frame after starts with the next.
+local REPLY_BYTES = FRAME_HEADER + 2
+local STOCKS = 2470
+local REPLIES = 27
+local SERVED = TOTAL_BYTES / RECIPIENT_BYTES
+check(STOCKS * MESSAGE_BYTES + REPLIES * REPLY_BYTES == RECIPIENT_BYTES, "the messages fill it")
+
+local function reply(recipient: Recipient, count: number)
+	for _ = 1, count do
+		local ok, reason = Server.Shop.FindReply.Fire(recipient.Player, 1)
+		check(ok, `a Fire to {nameOf(recipient)}: {reason}`)
+	end
+end
+
+-- Queues what fills `rounds` frames' allowance for the recipient.
+local function queueExactly(recipient: Recipient, rounds: number)
+	for _ = 1, rounds do
+		reply(recipient, REPLIES)
+		for _ = 1, STOCKS do
+			queue(recipient)
+		end
+	end
+end
+
+local function replaceEveryone(count: number): { Recipient }
+	for _, recipient in present() do
+		leave(recipient)
+	end
+	local joined: { Recipient } = {}
+	for _ = 1, count do
+		table.insert(joined, join())
+	end
+	Memory.Step(FRAME_SECONDS)
+	return joined
+end
+
+-- Runs a frame that uses up both allowances at once and queues again what it sent. Returns the
+-- last recipient it served and the one the next frame has to start with.
+local function exactFrame(expectedFirst: Recipient?): (Recipient, Recipient)
+	local leftOut = frame(expectedFirst)
+	check(#served == SERVED, `{#served} players were served in full, not {SERVED}`)
+	for _, recipient in served do
+		check(recipient.FrameBytes == RECIPIENT_BYTES, `{nameOf(recipient)} was cut short`)
+	end
+	local last = served[SERVED]
+	local line = present()
+	local after = line[(table.find(line, last) :: number) % #line + 1]
+	check(leftOut == after, `{nameOf(leftOut)} is next after {nameOf(last)}`)
+	for _, recipient in table.clone(served) do
+		queueExactly(recipient, 1)
+	end
+	return last, after
+end
+
+local line = replaceEveryone(PLAYERS)
+for _, recipient in line do
+	queueExactly(recipient, 2)
+end
+-- Forty players in frames of thirty-two come round to the first one after five.
+local turns: { [Recipient]: number } = {}
+local last: Recipient, after: Recipient? = nil :: any, nil
+for _ = 1, 5 do
+	last, after = exactFrame(after)
+	for _, recipient in served do
+		turns[recipient] = (turns[recipient] or 0) + 1
+	end
+end
+check(after == line[1], `after five frames {nameOf(after)} is next, not {nameOf(line[1])}`)
+for _, recipient in line do
+	check(turns[recipient] == 4, `{nameOf(recipient)} had {turns[recipient]} turns of 4`)
+end
+print("pass: both allowances used up at once in every frame, and everyone gets as many turns")
+
+-- Each leaves after such a frame, and says who the next one has to start with.
+local exactCases: { { name: string, leave: (last: Recipient, after: Recipient) -> Recipient } } = {
+	{
+		name = "the last one served",
+		leave = function(served, next)
+			leave(served)
+			return next
+		end,
+	},
+	{
+		name = "the first one left out",
+		leave = function(_served, next)
+			local following = beside(next, 1)
+			leave(next)
+			return following
+		end,
+	},
+	{
+		name = "both of them",
+		leave = function(served, next)
+			local following = beside(next, 1)
+			leave(served)
+			leave(next)
+			return following
+		end,
+	},
+}
+for _, case in exactCases do
+	last, after = exactFrame(after)
+	while table.find(present(), last) :: number > #present() - 2 do
+		last, after = exactFrame(after)
+	end
+	after = case.leave(last, after :: Recipient)
+	exactFrame(after)
+	-- Ran to check who it starts with, so the next case goes on from where it ended.
+	after = nextWaiting(present(), table.find(present(), served[SERVED]) :: number)
+	print(`pass: {case.name} leaving after both allowances were used up at once`)
+end
+
+-- A small queue first leaves the last one served less of the shared allowance than its own, but
+-- its next message is more than either.
+line = replaceEveryone(SERVED + 2)
+reply(line[1], 1)
+for index = 2, #line do
+	reply(line[index], if index == SERVED + 1 then REPLIES - 1 else REPLIES)
+	for _ = 1, STOCKS + 1 do
+		queue(line[index])
+	end
+end
+first = frame(line[1])
+check(first == line[SERVED + 2], `{nameOf(first)} was left out, not {nameOf(line[SERVED + 2])}`)
+frame(first)
+print("pass: a player whose next message is over both allowances was not left out")
 
 -- The server's queues together hold at most TOTAL_MESSAGES. Thirty-two players fill them to
 -- that exactly, which holds only if every player who left gave back what was queued for them.

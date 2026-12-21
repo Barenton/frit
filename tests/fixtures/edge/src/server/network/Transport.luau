@@ -902,8 +902,9 @@ local function flush()
 					remote:FireClient(session.Player, packet)
 				end
 			end
-			-- Out of the shared allowance: the next frame starts with whoever was left out.
-			if outbox.Messages > 0 and session.FrameBytes >= frameBytesLeft then
+			-- A message that its recipient's own allowance still holds was stopped by the shared
+			-- one: this recipient was left out, and the next frame starts with it.
+			if outbox.Messages > 0 and Outbox.NextBytes(outbox) <= session.FrameBytes then
 				flushCursor = index
 				break
 			end

@@ -51,6 +51,11 @@ local function bytes(outbox: Outbox): number
 	return outbox.Tail - outbox.Head
 end
 
+-- The size of the first queued frame. The queue has to hold one.
+local function nextBytes(outbox: Outbox): number
+	return 4 + buffer.readu16(outbox.Data, outbox.Head + 2)
+end
+
 -- Makes room at the end of a buffer whose live part is `first` to `last`, by moving that
 -- part to the front or by growing.
 local function reserve(data: buffer, first: number, last: number, extra: number): buffer
@@ -197,6 +202,7 @@ end
 return table.freeze({
 	new = new,
 	Bytes = bytes,
+	NextBytes = nextBytes,
 	Push = push,
 	Attach = attach,
 	Take = take,
