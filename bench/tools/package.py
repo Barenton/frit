@@ -27,6 +27,7 @@ import json
 import os
 import sys
 import tarfile
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import summarize  # noqa: E402
@@ -105,18 +106,30 @@ def build_archive(version, commit, paths):
     reports = read_reports(paths, commit)
     stem = f"frit-bench-{version}"
     files = [(f"reports/{name}", data) for name, data, _ in reports]
-    report_paths = sorted(paths, key=os.path.basename)
-
-    summary, _ = captured(summarize.main, report_paths)
     subjects = {report["Subject"] for _, _, report in reports}
-    budget_text = []
     verdicts = {}
-    for subject in FRIT_SUBJECTS:
-        if subject not in subjects or summarize.BUDGET_REFERENCE not in subjects:
-            continue
-        text, status = captured(summarize.check_budget, subject, report_paths)
-        verdicts[subject] = VERDICTS[status]
-        budget_text.append(f"## {subject}\n\n{text}")
+    budget_text = []
+
+    # summarize.py names each report by its path, so it reads copies laid out as the
+    # archive holds them. The tables then say nothing about where the reports were.
+    with tempfile.TemporaryDirectory() as staging:
+        os.mkdir(os.path.join(staging, "reports"))
+        for path, data in files:
+            with open(os.path.join(staging, path), "wb") as file:
+                file.write(data)
+        report_paths = [path for path, _ in files]
+        working = os.getcwd()
+        os.chdir(staging)
+        try:
+            summary, _ = captured(summarize.main, report_paths)
+            for subject in FRIT_SUBJECTS:
+                if subject not in subjects or summarize.BUDGET_REFERENCE not in subjects:
+                    continue
+                text, status = captured(summarize.check_budget, subject, report_paths)
+                verdicts[subject] = VERDICTS[status]
+                budget_text.append(f"## {subject}\n\n{text}")
+        finally:
+            os.chdir(working)
     budget = "\n".join(budget_text) or (
         f"No Frit subject and {summarize.BUDGET_REFERENCE} were both measured.\n"
     )

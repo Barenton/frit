@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for package.py. Run with `python3 bench/tools/test_package.py`."""
 
+import gzip
 import hashlib
 import io
 import json
@@ -35,16 +36,19 @@ class Package(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         # The tables and verdicts are summarize.py's, which has its own checks. These stand
-        # in for it, and record what it was given.
+        # in for it, record what it was given and, like it, print the paths of the reports
+        # they read, which have to be there.
         self.given = []
 
         def tables(paths):
             self.given.append(("tables", list(paths)))
-            print("tables")
+            for path in paths:
+                with open(path, "rb"):
+                    print(path)
 
         def budget(subject, paths):
             self.given.append(("budget", subject, list(paths)))
-            print(f"budget for {subject}")
+            print(f"budget for {subject} from {len(paths)}")
             return 2 if subject == "Frit" else 0
 
         patches = [
@@ -97,16 +101,19 @@ class Package(unittest.TestCase):
         self.assertEqual(entry["Build"]["Commit"], COMMIT)
         described = (entry["Subject"], entry["Clients"], entry["Machine"])
         self.assertEqual(described, ("FritBatched", 1, "test"))
-        self.assertEqual(files[stem + "SUMMARY.md"], b"tables\n")
-        self.assertIn(b"## Frit\n\nbudget for Frit", files[stem + "BUDGET.md"])
+        self.assertEqual(files[stem + "SUMMARY.md"], b"reports/a.json\nreports/b.json\nreports/c.json\n")
+        self.assertIn(b"## Frit\n\nbudget for Frit from 3", files[stem + "BUDGET.md"])
         self.assertIn(b"## FritBatched\n\nbudget for FritBatched", files[stem + "BUDGET.md"])
-        self.assertEqual(self.given[0], ("tables", sorted(paths, key=os.path.basename)))
+        self.assertEqual(self.given[0], ("tables", ["reports/a.json", "reports/b.json", "reports/c.json"]))
 
     def test_the_same_reports_give_the_same_bytes(self):
-        paths = [self.write("a.json", report("BlinkBlox")), self.write("b.json", report("Frit"))]
-        _, first = package.build_archive("v1", COMMIT, paths)
-        _, second = package.build_archive("v1", COMMIT, list(reversed(paths)))
+        reports = {"a.json": report("BlinkBlox"), "b.json": report("Frit")}
+        here = [self.write(name, value, "here") for name, value in reports.items()]
+        there = [self.write(name, value, "there/deeper") for name, value in reports.items()]
+        _, first = package.build_archive("v1", COMMIT, here)
+        _, second = package.build_archive("v1", COMMIT, list(reversed(there)))
         self.assertEqual(first, second)
+        self.assertNotIn(self.directory.name.encode(), gzip.decompress(first))
 
     def test_without_the_reference_there_is_no_verdict(self):
         paths = [self.write("a.json", report("FritBatched"))]
