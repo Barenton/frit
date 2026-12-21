@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Tests for package.py. Run with `python3 bench/tools/test_package.py`."""
+
+import hashlib
+import io
+import json
+import os
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import package  # noqa: E402
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def report(subject, clients=1, commit=COMMIT, provenance=True, changed=False):
+    value = {"Subject": subject, "Clients": clients, "Profile": "Short", "Only": "Mixed"}
+    if provenance:
+        value["Provenance"] = {
+            "Build": {"Commit": commit, "Changed": changed, "Frit": "0.2.1", "Limits": "raised"},
+            "ServerEngine": "0.751.0",
+            "ClientEngines": ["0.751.0"],
+            "Studio": True,
+            "Machine": "test",
+        }
+    return value
+
+
+class Package(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        # The tables and verdicts are summarize.py's, which has its own checks. These stand
+        # in for it, and record what it was given.
+        self.given = []
+
+        def tables(paths):
+            self.given.append(("tables", list(paths)))
+            print("tables")
+
+        def budget(subject, paths):
+            self.given.append(("budget", subject, list(paths)))
+            print(f"budget for {subject}")
+            return 2 if subject == "Frit" else 0
+
+        patches = [
+            mock.patch.object(package.summarize, "main", tables),
+            mock.patch.object(package.summarize, "check_budget", budget),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write(self, name, value, folder=""):
+        path = os.path.join(self.directory.name, folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file:
+            json.dump(value, file)
+        return path
+
+    def members(self, data):
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            return {
+                member.name: archive.extractfile(member).read() for member in archive.getmembers()
+            }
+
+    def test_packages_reports_with_their_builds_and_verdicts(self):
+        paths = [
+            self.write("b.json", report("FritBatched")),
+            self.write("a.json", report("BlinkBlox")),
+            self.write("c.json", report("Frit", 8)),
+        ]
+        name, data = package.build_archive("v9.9.9", COMMIT[:7], paths)
+        self.assertEqual(name, "frit-bench-v9.9.9.tar.gz")
+        files = self.members(data)
+        stem = "frit-bench-v9.9.9/"
+        self.assertEqual(
+            sorted(files),
+            [stem + path for path in [
+                "BUDGET.md", "MANIFEST.json", "SUMMARY.md",
+                "reports/a.json", "reports/b.json", "reports/c.json",
+            ]],
+        )
+        with open(paths[0], "rb") as file:
+            self.assertEqual(files[stem + "reports/b.json"], file.read())
+        manifest = json.loads(files[stem + "MANIFEST.json"])
+        self.assertEqual(manifest["Verdicts"], {"Frit": "none", "FritBatched": "inside"})
+        self.assertEqual([entry["File"] for entry in manifest["Reports"]],
+                         ["reports/a.json", "reports/b.json", "reports/c.json"])
+        entry = manifest["Reports"][1]
+        digest = hashlib.sha256(files[stem + "reports/b.json"]).hexdigest()
+        self.assertEqual(entry["Sha256"], digest)
+        self.assertEqual(entry["Build"]["Commit"], COMMIT)
+        described = (entry["Subject"], entry["Clients"], entry["Machine"])
+        self.assertEqual(described, ("FritBatched", 1, "test"))
+        self.assertEqual(files[stem + "SUMMARY.md"], b"tables\n")
+        self.assertIn(b"## Frit\n\nbudget for Frit", files[stem + "BUDGET.md"])
+        self.assertIn(b"## FritBatched\n\nbudget for FritBatched", files[stem + "BUDGET.md"])
+        self.assertEqual(self.given[0], ("tables", sorted(paths, key=os.path.basename)))
+
+    def test_the_same_reports_give_the_same_bytes(self):
+        paths = [self.write("a.json", report("BlinkBlox")), self.write("b.json", report("Frit"))]
+        _, first = package.build_archive("v1", COMMIT, paths)
+        _, second = package.build_archive("v1", COMMIT, list(reversed(paths)))
+        self.assertEqual(first, second)
+
+    def test_without_the_reference_there_is_no_verdict(self):
+        paths = [self.write("a.json", report("FritBatched"))]
+        _, data = package.build_archive("v1", COMMIT, paths)
+        manifest = json.loads(self.members(data)["frit-bench-v1/MANIFEST.json"])
+        self.assertEqual(manifest["Verdicts"], {})
+        self.assertNotIn("budget", [given[0] for given in self.given])
+
+    def test_refuses(self):
+        cases = {
+            "does not record its build": [report("Frit", provenance=False)],
+            "was built at fedcba987654": [
+                report("Frit"),
+                report("BlinkBlox", commit="fedcba9876543210"),
+            ],
+            "with uncommitted changes": [report("Frit"), report("BlinkBlox", changed=True)],
+            "at least 7 characters": None,
+            "there are no reports": [],
+        }
+        for problem, reports in cases.items():
+            with self.subTest(problem):
+                folder = problem.replace(" ", "-")
+                paths = [
+                    self.write(f"{index}.json", value, folder)
+                    for index, value in enumerate(reports or [])
+                ]
+                commit = COMMIT[:6] if reports is None else COMMIT
+                with self.assertRaisesRegex(package.Refused, problem):
+                    package.build_archive("v1", commit, paths)
+
+    def test_refuses_two_reports_of_one_name(self):
+        paths = [
+            self.write("a.json", report("Frit"), "one"),
+            self.write("a.json", report("Frit"), "two"),
+        ]
+        with self.assertRaisesRegex(package.Refused, "two reports are named a.json"):
+            package.build_archive("v1", COMMIT, paths)
+
+    def test_refuses_what_summarize_refuses(self):
+        def refusing(_paths):
+            sys.exit("The reports use more than one profile: Long, Short")
+
+        with mock.patch.object(package.summarize, "main", refusing):
+            with self.assertRaisesRegex(package.Refused, "more than one profile"):
+                package.build_archive("v1", COMMIT, [self.write("a.json", report("Frit"))])
+
+
+if __name__ == "__main__":
+    unittest.main()

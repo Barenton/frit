@@ -86,6 +86,7 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: python3 bench/tools/test_package.py
 
   rust:
     needs: gate

@@ -81,6 +81,13 @@ Linux and macOS on x86-64 and ARM and for Windows on x86-64. It attaches the
 archives and a `SHA256SUMS` file to a draft release, which a maintainer
 publishes. A release is named after its tag, `v0.1.0`.
 
+Before publishing, the maintainer attaches the benchmark reports measured at
+the tagged commit, packaged as
+[Release evidence](../bench/README.md#release-evidence) says, and adds the
+line `package.py` prints to `SHA256SUMS`. The release notes give the
+verdict the archive records, and say where the sessions ran: in Studio or on
+a live server.
+
 A published release does not change. Its tag stays on its commit, and its
 archives and checksums are not replaced, so a version that a project pins
 always names the same compiler. A mistake in a release is fixed by the next

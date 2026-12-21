@@ -370,3 +370,23 @@ validation, bounded work or modular output.
 
 The thresholds are in the
 [results](results/2026-12-13/README.md#budgets).
+
+## Release evidence
+
+The reports behind a release are attached to it, so that its numbers can be
+checked later against what was measured. They come from sessions run at the
+commit the release is tagged at, with a clean tree, and `tools/package.py`
+puts them in one archive:
+
+```sh
+python3 bench/tools/package.py v0.3.0 "$(git rev-parse HEAD)" out reports/*.json
+```
+
+It refuses a report that does not record its build, was built at another
+commit or had uncommitted changes. The archive, `frit-bench-v0.3.0.tar.gz`,
+holds the reports as the harness wrote them, a `MANIFEST.json` with each one's
+checksum, subject, clients, build, engine and machine, the tables
+`summarize.py` prints, and the budget verdict for each Frit subject. A set of
+reports that gives no verdict is packaged as it is, and the manifest says
+`none`. The same reports give the same archive, byte for byte. `package.py`
+prints the archive's line for `SHA256SUMS`.
