@@ -53,6 +53,8 @@ TOOLS = ("Frit", "Zap", "Blink", "BlinkBlox")
 COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 ENGINE = re.compile(r"\d+(\.\d+)+")
 UNKNOWN = "unknown"
+# Remotes as the engine has them, without a handler to time or a decoder.
+RAW = "Raw"
 HANDLER_ORDERS = ("Unknown", "ConnectionOrder", "ReverseOrder")
 SUMMARY_FIELDS = ("Count", "Total", "Mean", "Median", "P95", "P99", "Max")
 SIDE_FIELDS = ("MeasureSeconds", "SendKbps", "ReceiveKbps", "MemoryStartKb", "MemoryEndKb")
@@ -149,19 +151,41 @@ def ranks_of(count):
     return [max(1, math.ceil(share * count)) for share in (0.5, 0.95, 0.99)]
 
 
+def counts_around(summary, time):
+    """How many of a summary's times are surely shorter than another, and how many can be as
+    short as it."""
+    times = dict(zip([*ranks_of(summary["Count"]), summary["Count"]],
+                     (summary["Median"], summary["P95"], summary["P99"], summary["Max"])))
+    shorter = sum(known < time for known in times.values())
+    at_most = sum(known <= time for known in times.values())
+    # The rest lie between those, and add up to what the known ones leave of the total.
+    between, before, least = [], 0, 0
+    for rank, known in times.items():
+        between.append((rank - before - 1, least, known))
+        before, least = rank, known
+    rest = summary["Total"] - sum(times.values())
+    spare = summary["Total"] * ROUNDING
+    over = rest - sum(count * low for count, low, _ in between) + spare
+    under = sum(count * high for count, _, high in between) - rest + spare
+    for count, low, high in between:
+        if high < time:
+            shorter += count
+        elif low < time:
+            # Each that is not shorter adds as much to the least they can come to.
+            shorter += count - min(count, math.floor(over / (time - low)))
+        if high <= time:
+            at_most += count
+        elif low <= time:
+            at_most += min(count, math.floor(under / (high - time)))
+    return shorter, at_most
+
+
 def is_pooled(everything, summaries):
     """Whether the times in a summary can be those of all the others together."""
     summaries = [summary for summary in summaries if summary["Count"]]
     for rank, field in zip(ranks_of(everything["Count"]), ("Median", "P95", "P99")):
-        time = everything[field]
-        shorter = at_most = 0
-        for summary in summaries:
-            count = summary["Count"]
-            known = [*zip(ranks_of(count), (summary["Median"], summary["P95"], summary["P99"])),
-                     (count, summary["Max"])]
-            # Surely shorter than it, and those that can be as short.
-            shorter += max((at for at, value in known if value < time), default=0)
-            at_most += min((at - 1 for at, value in known if value > time), default=count)
+        counts = [counts_around(summary, everything[field]) for summary in summaries]
+        shorter, at_most = map(sum, zip(*counts))
         if not shorter < rank <= at_most:
             return False
     return True
@@ -213,7 +237,9 @@ def side_problems(side, path, messages):
         problems += summary_problems(part(side, timed), f"{path}.{timed}")
     if not problems:
         largest = side["MaxPacketBytes"]
-        if not largest <= side["BufferBytes"] <= largest * side["Packets"]:
+        if not largest <= side["BufferBytes"] <= largest * side["Packets"] or (
+            side["Packets"] and not largest
+        ):
             problems.append(f"{path}.Packets do not hold its BufferBytes")
     return problems
 
@@ -252,12 +278,35 @@ def work_problems(run, messages, seconds):
             )
         elif any(client["Delivered"][name] > each for client in run["ClientSides"]):
             problems.append(f"a client got more {name} than the {each} it was sent")
+        # A decoder can take a malformed buffer for messages.
+        elif run["Workload"] not in MALFORMED_WORKLOADS and (
+            run["Server"]["Delivered"][name] > each * run["Clients"]
+        ):
+            problems.append(f"the server got more {name} than it was sent")
     malformed = MALFORMED_PER_SECOND * seconds if run["Workload"] in MALFORMED_WORKLOADS else 0
     if run["Server"]["MalformedSent"] or any(
         client["MalformedSent"] != malformed for client in run["ClientSides"]
     ):
         problems.append(f"each client did not send {malformed} malformed buffers")
     return problems
+
+
+def handler_problems(run, subject):
+    """Where what a subject's handlers took is not there, or cannot be."""
+    problems = []
+    for side in (run["Server"], *run["ClientSides"]):
+        has_handler = side["HandlerOrder"] != "Unknown"
+        if has_handler == (subject == RAW):
+            problems.append(f"HandlerOrder is not that of {subject}")
+        elif not has_handler and (side["Packets"] or side["Receive"]["Total"]):
+            problems.append(f"{subject} has no handler to count or time packets with")
+        elif has_handler and any(side["Delivered"].values()):
+            if not side["Packets"]:
+                problems.append("a side got messages in no packets")
+            # One that comes and goes can get some outside the ticks it measures.
+            if not side["Receive"]["Total"] and run["Workload"] not in CHURN_WORKLOADS:
+                problems.append("a side got messages in no time")
+    return list(dict.fromkeys(problems))
 
 
 def churn_problems(run):
@@ -268,6 +317,12 @@ def churn_problems(run):
         problems.append("Churn.ClientsAtEnd is not who was there, joined and left")
     if churn["JoinsRefused"] > churn["JoinsRequested"]:
         problems.append("Churn.JoinsRefused is more than were requested")
+    if churn["LeavesRequested"] > churn["JoinsRequested"]:
+        problems.append("Churn.LeavesRequested is more than JoinsRequested")
+    if len(run["ClientSides"]) > churn["ClientsAtEnd"]:
+        problems.append("more clients reported than were there at the end")
+    if any(side["MalformedSent"] for side in (run["Server"], *run["ClientSides"])):
+        problems.append("malformed buffers were sent")
     if any(client["Send"]["Count"] != client["Receive"]["Count"] or
            client["Send"]["Count"] > run["Ticks"] for client in run["ClientSides"]):
         problems.append("a client timed other ticks than it ran")
@@ -347,6 +402,11 @@ def run_problems(run, report):
         problems.append("a side did not time every tick")
     if any(side["MeasureSeconds"] < seconds * SHORTEST for side in sides):
         problems.append("a side measured for less than the time its ticks take")
+    if any(
+        side["Send"]["Total"] + side["Receive"]["Total"] > side["MeasureSeconds"] * (1 + ROUNDING)
+        for side in sides
+    ):
+        problems.append("a side was busy for longer than it measured")
     if run["Clients"] < 1:
         problems.append("it ran without clients")
     everyone = [server, *clients]
@@ -359,6 +419,7 @@ def run_problems(run, report):
         side["ScriptErrors"] for side in everyone
     ):
         problems.append("a script had an error")
+    problems += handler_problems(run, report["Subject"])
     if churning:
         return problems or churn_problems(run)
     if run["Clients"] != report["Clients"]:
@@ -434,6 +495,8 @@ def session_problems(report):
     for run in report["Runs"]:
         if is_skip(run) and run["Workload"] not in CHURN_WORKLOADS | MALFORMED_WORKLOADS:
             return [f"{shown(run['Workload'])} is not a workload that can be skipped"]
+        if is_skip(run) and run["Workload"] in MALFORMED_WORKLOADS and report["Subject"] != RAW:
+            return [f"{report['Subject']} has a decoder and skipped {run['Workload']}"]
         found.setdefault(run["Workload"], []).append(None if is_skip(run) else run["Repeat"])
     problems = [f"it holds {name}, which it was not asked for" for name in found
                 if name not in asked]

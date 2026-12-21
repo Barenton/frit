@@ -10,6 +10,7 @@ import json
 import math
 import os
 import pathlib
+import random
 import re
 import sys
 import tempfile
@@ -23,7 +24,8 @@ import summarize  # noqa: E402
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 ENGINE = "0.751.0.1"
 SHARED = pathlib.Path(__file__).parents[1] / "src/shared"
-finished = itertools.count(1797832317)
+FIRST_FINISH = 1797832317
+finished = itertools.count(FIRST_FINISH)
 
 
 def times(seconds):
@@ -31,11 +33,13 @@ def times(seconds):
             "P95": seconds, "P99": seconds, "Max": seconds}
 
 
-def side(seconds):
-    """What one side reports: `seconds` in a tick for sending and as much for receiving."""
+def side(seconds, shift=0):
+    """What one side reports: `seconds` in a tick for sending and as much for receiving, of
+    which the `shift` moves a part from one to the other."""
     none = dict.fromkeys(summarize.BUDGET_MESSAGES, 0)
     return {
-        "Send": times(seconds), "Receive": times(seconds), "HandlerOrder": "ReverseOrder",
+        "Send": times(seconds * (1 + shift)), "Receive": times(seconds * (1 - shift)),
+        "HandlerOrder": "ReverseOrder",
         "ListenersOutside": 0, "Unmatched": 0, "MeasureSeconds": 15.0, "Packets": 900,
         "BufferBytes": 9000, "MaxPacketBytes": 70, "MalformedSent": 0, "ScriptErrors": 0,
         "MissedTicks": 0, "SendKbps": 20.0, "ReceiveKbps": 2.0, "MemoryStartKb": 1000,
@@ -81,15 +85,16 @@ def change_message(run, name, **values):
 
 
 def session(subject, clients=1, seconds=10e-6, workload="Mixed"):
-    """The report of one session of three repeats, each a little slower than the one before."""
+    """The report of one session of three repeats, all as fast."""
     runs = []
     finish = next(finished)
     for index in range(3):
-        taken = seconds * (1 + (finish % 10000 * 3 + index) * 1e-12)
+        # No two runs take the same times.
+        shift = ((finish - FIRST_FINISH) * 3 + index) * 4e-6
         run = {
             "Workload": workload, "Repeat": index + 1, "Problems": [], "Clients": clients,
-            "Ticks": 900, "Server": side(taken),
-            "ClientSides": [side(taken) for _ in range(clients)], "Latency": {},
+            "Ticks": 900, "Server": side(seconds, shift),
+            "ClientSides": [side(seconds, shift) for _ in range(clients)], "Latency": {},
         }
         for name, (origin, reliable) in summarize.BUDGET_MESSAGES.items():
             rate = evidence.WORKLOADS.get(workload, {}).get(name, 0)
@@ -109,6 +114,10 @@ def session(subject, clients=1, seconds=10e-6, workload="Mixed"):
                 client["MalformedSent"] = 900
         if workload == "JoinLeave":
             run["Churn"] = dict.fromkeys(evidence.CHURN_FIELDS, 2) | {"ClientsAtEnd": clients}
+        if subject == evidence.RAW:
+            for each in (run["Server"], *run["ClientSides"]):
+                each.update(HandlerOrder="Unknown", Packets=0, BufferBytes=0, MaxPacketBytes=0,
+                            Receive=dict.fromkeys(evidence.SUMMARY_FIELDS, 0) | {"Count": 900})
         add_up(run)
         runs.append(run)
     return {
@@ -180,6 +189,12 @@ class Budget(unittest.TestCase):
                 copied["FinishedAt"] += index + 1
                 copied["Runs"][0]["Server"]["Send"]["Note"] = "copy"
                 reports.append(copied)
+        self.refused(reports, "hold the same run")
+        # Written again with fewer digits.
+        reports = sessions()
+        reports[1] = json.loads(json.dumps(reports[0]),
+                                parse_float=lambda text: float(f"{float(text):.9g}"))
+        self.assertNotEqual(reports[1], reports[0])
         self.refused(reports, "hold the same run")
         # In whichever order the harness wrote its clients.
         reports = sessions(2)
@@ -283,7 +298,7 @@ class Budget(unittest.TestCase):
             for index, run in enumerate(report["Runs"]):
                 run["Server"].update(Send=times(0), Receive=times(0))
                 run["ClientSides"][0].update(Send=times(1e-6 * (number * 3 + index + 1)))
-        self.refused(reports, "not a positive number")
+        self.refused(reports, "a side got messages in no time")
 
     def test_times_that_contradict_each_other_are_not_judged(self):
         def without_latency(run):
@@ -317,6 +332,13 @@ class Budget(unittest.TestCase):
             self.assertEqual(run["LatencyAll"]["P99"], 0.01)
             self.assertEqual(evidence.latency_problems(run, session("Frit")["Messages"], False), [])
             run["LatencyAll"]["P99"] = 0.004
+
+        def with_a_p99_its_totals_rule_out(run):
+            # All seven above the median of these fifteen have to be as long as the longest.
+            inventory, commands = [0.004] * 8 + [0.01] * 7, [0.001] * 70 + [0.004] * 80
+            run["Latency"]["Inventory"] = summary_of(inventory)
+            run["Latency"]["SmallCommand"] = summary_of(commands)
+            run["LatencyAll"] = summary_of(inventory + commands + [0.004] * 30) | {"P99": 0.004}
 
         def sent_by_the_server(run):
             run["Server"]["Offered"]["Input"] = 900
@@ -353,7 +375,14 @@ class Budget(unittest.TestCase):
             "timing edges did not pair up": lambda run: run["Server"].update(Unmatched=1),
             "each client did not send 0 malformed": lambda run: run["Server"].update(
                 MalformedSent=1),
-            "a side of Frit got no packets": lambda run: run["Server"].update(
+            "LatencyAll is not that of its messages; ": lambda run: (
+                with_a_p99_its_totals_rule_out(run), run["Server"].update(ScriptErrors=1)),
+            "a side got messages in no time": lambda run: run["Server"].update(Receive=times(0)),
+            "a side was busy for longer than it measured":
+                lambda run: run["Server"].update(Send=times(0.1)),
+            "HandlerOrder is not that of": lambda run: run["ClientSides"][0].update(
+                HandlerOrder="Unknown"),
+            "a side got messages in no packets": lambda run: run["Server"].update(
                 Packets=0, BufferBytes=0, MaxPacketBytes=0),
             "Server.HandlerOrder is garbage":
                 lambda run: run["Server"].update(HandlerOrder="garbage"),
@@ -364,6 +393,8 @@ class Budget(unittest.TestCase):
                 lambda run: run["Server"]["Delivered"].update(SmallCommand=0),
             "Server.Packets do not hold its BufferBytes":
                 lambda run: run["Server"].update(Packets=0),
+            "ClientSides.0.Packets do not hold its BufferBytes": lambda run:
+                run["ClientSides"][0].update(BufferBytes=0, MaxPacketBytes=0),
             "Churn is of another workload": lambda run: run.update(Churn={"Left": 1}),
         }
         for why, change in changes.items():
@@ -383,6 +414,39 @@ class Budget(unittest.TestCase):
         run["Latency"]["Inventory"] = latency(15)
         run["LatencyAll"] = latency(run["LatencyAll"]["Count"] - 15)
         self.refused(reports, "the clients of Frit did not get as many Inventory")
+
+    def test_a_pooled_summary_is_accepted_whatever_its_messages_took(self):
+        random_times = random.Random(1)
+        for _ in range(3000):
+            groups = [
+                [random_times.choice((0, 1e-3, 2e-3, 4e-3, random_times.random()))
+                 for _ in range(random_times.randint(1, 60))]
+                for _ in range(random_times.randint(1, 4))
+            ]
+            pooled = summary_of([time for group in groups for time in group])
+            self.assertTrue(evidence.is_pooled(pooled, map(summary_of, groups)), groups)
+
+    def test_a_subject_has_the_handlers_it_is_known_to_have(self):
+        raw = session("Raw")
+        self.assertEqual(self.judge(sessions() + [raw])[0], 0)
+        raw["Subject"] = "Zap"
+        self.refused(sessions() + [raw], "HandlerOrder is not that of Zap")
+        zap = session("Zap")
+        zap["Subject"] = "Raw"
+        self.refused(sessions() + [zap], "HandlerOrder is not that of Raw")
+        skipped = {"Workload": "Malformed/Random", "Skipped": "it has no decoder"}
+        for subject, why in (("Raw", None), ("Zap", "Zap has a decoder and skipped Malformed")):
+            report = session(subject, workload="Malformed/Random")
+            report["Runs"] = [skipped]
+            if why:
+                self.refused(sessions() + [report], why)
+            else:
+                self.assertEqual(self.judge(sessions() + [report])[0], 0)
+
+    def test_the_server_gets_no_more_than_was_sent(self):
+        report = session("Frit", workload="Idle")
+        change_message(report["Runs"][0], "Input", Delivered=1)
+        self.refused(sessions() + [report], "the server got more Input than it was sent")
 
     def test_a_client_gets_no_more_than_it_was_sent(self):
         reports = sessions(2)
@@ -460,6 +524,10 @@ class Budget(unittest.TestCase):
             (lambda run: run["Churn"].pop("Left"), "Churn.Left is missing"),
             (lambda run: run["Churn"].update(Left=99), "is not who was there, joined and left"),
             (lambda run: run["Churn"].update(JoinsRefused=3), "more than were requested"),
+            (lambda run: run["Churn"].update(LeavesRequested=99), "more than JoinsRequested"),
+            (lambda run: run["Server"].update(MalformedSent=1), "malformed buffers were sent"),
+            (lambda run: (run["ClientSides"].append(copy.deepcopy(run["ClientSides"][0])),
+                          add_up(run)), "more clients reported than were there"),
             (lambda run: run["ClientSides"][0].update(Send=times(0) | {"Count": 1}),
              "a client timed other ticks than it ran"),
             (lambda run: run.pop("Churn"), "Churn.ClientsAtEnd is missing"),
@@ -741,7 +809,7 @@ class Budget(unittest.TestCase):
             for run in report["Runs"]:
                 for measured in (run["Server"], *run["ClientSides"]):
                     measured["HandlerOrder"] = "Unknown"
-        self.refused(reports, "the receive time of Frit is not measured")
+        self.refused(reports, "HandlerOrder is not that of Frit")
 
     def test_tables_leave_out_what_the_verdict_does(self):
         reports = sessions()

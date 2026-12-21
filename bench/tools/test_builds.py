@@ -193,11 +193,29 @@ class Builds(unittest.TestCase):
         shutil.copytree(self.root, other)
         self.build(CDPATH=str(other))
         self.assertTrue((other / "bench/generated/Build.luau").exists())
-        # And clears that one only.
-        (self.root / "bench/schemas/frit.frit").unlink()
+        # And clears that one only, also when the first thing it needs is not there.
+        (self.root / "bench/schemas").rename(self.root / "schemas")
         self.fails("sh", "bench/generate.sh", CDPATH=str(other))
         self.assertFalse((self.root / "bench/generated/Build.luau").exists())
         self.assertTrue((other / "bench/generated/Build.luau").exists())
+
+    def test_each_script_works_in_its_own_checkout(self):
+        other = self.root.parent / "other"
+        shutil.copytree(self.root, other)
+        self.commit("fourth")
+        commit = self.run_in("git", "rev-parse", "HEAD").strip()
+        found = {"CDPATH": str(other)}
+        self.assertEqual(self.run_in("sh", "bench/commit.sh", **found).split()[0], commit)
+        self.run_in("sh", "bench/wide/studio.sh", commit, str(self.root.parent / "a.rbxl"), **found)
+        self.assertEqual(self.mark("wide/studio/generated/head"), "fourth")
+        self.assertFalse((other / "bench/wide/studio/generated").exists())
+        # compiler.sh is given folders, which are in the one it is run in.
+        shutil.copytree(self.root / "src", self.root / "checkout/src")
+        shutil.copy(self.root / "Cargo.toml", self.root / "checkout")
+        shutil.copy(self.root / "Cargo.lock", self.root / "checkout")
+        shutil.copytree(self.root / "checkout", other / "checkout")
+        binary = self.run_in("sh", "bench/compiler.sh", "checkout", "target/given", **found)
+        self.assertTrue(binary.startswith(str(self.root)), binary)
 
     def test_the_commit_is_that_of_the_files_that_are_compiled(self):
         other = self.root.parent / "other"

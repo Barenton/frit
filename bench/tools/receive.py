@@ -71,7 +71,8 @@ def marks(body):
         report = evidence.read(body)
     except evidence.Unreadable as problem:
         return [str(problem)]
-    if isinstance(report, dict) and "Runs" in report:
+    # A session's report that lost its runs still has how long the subject took to load.
+    if isinstance(report, dict) and ("Runs" in report or "ServerLoadSeconds" in report):
         return evidence.problems(report)
     return []
 

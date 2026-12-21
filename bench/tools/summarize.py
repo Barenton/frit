@@ -307,7 +307,16 @@ def times_taken(run):
             for field in evidence.SUMMARY_FIELDS
         )
 
-    return of(run["Server"]), *sorted(map(of, run["ClientSides"]))
+    return [time for times in (of(run["Server"]), *sorted(map(of, run["ClientSides"])))
+            for time in times]
+
+
+def is_same_run(times, others):
+    """Whether two runs took the same times, however many digits they were written with."""
+    return len(times) == len(others) and all(
+        math.isclose(time, other, rel_tol=evidence.ROUNDING)
+        for time, other in zip(times, others)
+    )
 
 
 def load(paths):
@@ -324,7 +333,7 @@ def load(paths):
     left_out = collections.Counter()
     unfinished = []
     messages = None
-    seen = {}
+    seen = collections.defaultdict(list)
     profiles = set()
     builds = []
     engines = set()
@@ -385,9 +394,10 @@ def load(paths):
                     excluded.append(f"{name}, {subject}, repeat {run['Repeat']}: {problem}")
                 continue
             times = times_taken(run)
-            if times in seen:
-                raise Refused(f"{seen[times]} and {path} hold the same run, so it is one session")
-            seen[times] = path
+            for others, other in seen[name]:
+                if is_same_run(times, others):
+                    raise Refused(f"{other} and {path} hold the same run, so it is one session")
+            seen[name].append((times, path))
             by_workload.setdefault(name, []).append(run)
         for name, runs in by_workload.items():
             sessions.setdefault((name, subject), []).append(runs)
@@ -469,9 +479,9 @@ def unequal_work(workloads, subjects, sessions, reliable):
     return reasons
 
 
-def has_brackets(run, every=any):
-    """Whether a side's receive time was measured. Raw remotes have no handler to time."""
-    return every(side["HandlerOrder"] != "Unknown" for side in sides(run))
+def has_brackets(run):
+    """Whether receive time was measured. Raw remotes have no handler to time."""
+    return run["Server"]["HandlerOrder"] != "Unknown"
 
 
 def print_table(title, workloads, subjects, cell_for):
@@ -682,8 +692,6 @@ def delivery_problems(tool, group):
             len({client["Delivered"][name] for client in run["ClientSides"]}) > 1 for run in runs
         ):
             problems.append(f"the clients of {tool} did not get as many {name}")
-    if any(not side["Packets"] for run in runs for side in sides(run)):
-        problems.append(f"a side of {tool} got no packets")
     return problems
 
 
@@ -738,8 +746,6 @@ def judge_budget(subject, paths):
                 problems.append(f"{count} {'run' if count == 1 else 'runs'} of {tool} left out")
             else:
                 problems += delivery_problems(tool, group)
-            if not all(has_brackets(run, all) for run in all_runs(group)):
-                problems.append(f"the receive time of {tool} is not measured")
             if (BUDGET_WORKLOAD, name) in unequal:
                 problems.append(f"{tool} did not do the same work")
         if problems:
