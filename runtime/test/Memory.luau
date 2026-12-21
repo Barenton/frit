@@ -80,28 +80,45 @@ local failures: { string } = {}
 local inFrame = false
 local NESTED_FRAME = "Step and Settle cannot run inside a frame, as from a listener"
 
+-- Whether an error is that of a frame refused inside another, and not one that quotes it. Lune
+-- gives an error from another thread a prefix and a traceback.
+local function isRefusal(problem: unknown): boolean
+	local text = string.gsub(tostring(problem), "^runtime error: ", "")
+	return string.split(text, "\n")[1] == NESTED_FRAME
+end
+
+-- An error with where it was thrown. That of a refused frame was kept with where it was run
+-- from, and stays as it is for `keepFailure` to know it by.
+local function traced(problem: unknown): string
+	return if isRefusal(problem) then NESTED_FRAME else debug.traceback(tostring(problem), 2)
+end
+
+local function tracedIn(thread: thread, problem: unknown): string
+	return if isRefusal(problem) then NESTED_FRAME else debug.traceback(thread, tostring(problem))
+end
+
 local function resume(thread: thread, ...: any)
 	local ok, problem = coroutine.resume(thread, ...)
 	if not ok then
-		error(debug.traceback(thread, tostring(problem)), 0)
+		error(tracedIn(thread, problem), 0)
 	end
 end
 
--- Keeps an error for the frame to throw when it is over. A frame refused inside another was
--- kept when it was refused.
+-- Keeps an error for the frame to throw when it is over, unless it is one that was kept when the
+-- frame was refused.
 local function keepFailure(problem: string)
-	if #failures == 0 or not string.find(problem, NESTED_FRAME, 1, true) then
+	if #failures == 0 or problem ~= NESTED_FRAME then
 		table.insert(failures, problem)
 	end
 end
 
--- Resumes a caller of the client's, or runs what a test gave to receive packets. The engine's
--- scheduler keeps a thread's error from the code that resumed it, and so does this: the
--- transport goes on, and the frame throws the error when it is over.
+-- Resumes a caller of the client's. The engine's scheduler keeps a thread's error from the
+-- code that resumed it, and so does this: the transport goes on, and the frame throws the
+-- error when it is over.
 local function resumeCaller(thread: thread, ...: any)
 	local ok, problem = coroutine.resume(thread, ...)
 	if not ok then
-		keepFailure(debug.traceback(thread, tostring(problem)))
+		keepFailure(tracedIn(thread, problem))
 	end
 end
 
@@ -137,7 +154,11 @@ local function copy(packet: buffer, references: any): (buffer, any)
 	local size = buffer.len(packet)
 	local copied = buffer.create(size)
 	buffer.copy(copied, 0, packet, 0, size)
-	return copied, if type(references) == "table" then table.clone(references) else references
+	if type(references) ~= "table" then
+		return copied, references
+	end
+	-- Not a clone, which would have the list's metatable and could hold its values weakly.
+	return copied, table.move(references, 1, table.maxn(references), 1, {})
 end
 
 local function newChannel(isReliable: boolean): Channel
@@ -168,7 +189,12 @@ local function newChannel(isReliable: boolean): Channel
 				if not receive or not (reliable == channel or unreliable == channel) then
 					return false
 				end
-				resumeCaller(coroutine.create(receive), sent, isReliable, instances)
+				-- Called here and not in a thread of its own, so that one that yields yields the
+				-- frame, and whoever resumes that goes on with both.
+				local ok, problem = xpcall(receive :: any, traced, sent, isReliable, instances)
+				if not ok then
+					keepFailure(problem)
+				end
 				return true
 			end)
 			return
@@ -390,10 +416,6 @@ local function runFrame(seconds: number): (number, number)
 	return delivered, noticed
 end
 
-local function traced(problem: unknown): string
-	return debug.traceback(tostring(problem), 2)
-end
-
 -- One frame: moves the clock on by `seconds`, runs the timers that are due, lets both
 -- sides flush, and delivers what was waiting. Returns how many packets arrived, and how
 -- many notices. What the frame's listeners send in answer waits for the next one.
@@ -405,7 +427,7 @@ end
 local function frame(seconds: number): (number, number)
 	if inFrame then
 		table.insert(failures, debug.traceback(NESTED_FRAME, 2))
-		error(NESTED_FRAME, 2)
+		error(NESTED_FRAME, 0)
 	end
 	inFrame = true
 	local ran, delivered, noticed = xpcall(runFrame, traced, seconds)

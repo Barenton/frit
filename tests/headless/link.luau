@@ -72,6 +72,28 @@ end
 table.clear(references)
 Memory.Step()
 expect(table.concat(tails, ", "), "1 A, 2 B", "the instances that arrived")
+
+-- Whatever the list is, the packet has one of its own that holds them.
+local function collect()
+	local junk: { any } = table.create(10000)
+	for _ = 1, 100 do
+		for index = 1, 10000 do
+			junk[index] = { index }
+		end
+	end
+end
+table.clear(tails)
+for index, metatable in { { __mode = "v" }, { __metatable = false } } :: { any } do
+	coroutine.wrap(function()
+		local part = roblox.Instance.new("Part")
+		part.Name = `C{index}`
+		buffer.writeu16(tail, FRAME_HEADER, index)
+		sender.Send(tail, setmetatable({ part }, metatable))
+	end)()
+end
+collect()
+Memory.Step()
+expect(table.concat(tails, ", "), "1 C1, 2 C2", "the instances of a weak and a locked list")
 print("pass: a packet keeps the instances it was sent with")
 
 -- What receives a packet throws. The packets behind it still arrive in that frame, which
@@ -97,6 +119,50 @@ expect(count(tostring(problem), "cannot run inside a frame"), 1, "the refused fr
 expect(count(tostring(problem), "the test's own"), 1, "the other error")
 expect(Memory.Step(), 0, "the frame after it")
 print("pass: an error in what receives a packet leaves the other packets and frames alone")
+
+-- An error of its own that quotes the refused frame's is not taken for it. The server answers a
+-- player it refuses once, so these are others.
+local failingToo = Memory.AddPlayer(function()
+	error("the test's own")
+end)
+local quoting = Memory.AddPlayer(function()
+	local _, refusal = pcall(Memory.Step :: any)
+	error(`quoting: {refusal}`)
+end)
+failingToo.Send(refusedHello())
+quoting.Send(refusedHello())
+Memory.Step()
+ran, problem = pcall(Memory.Step :: any)
+expect(ran, false, "the frame of an error that quotes another")
+expect(count(tostring(problem), "the test's own"), 1, "the first error")
+expect(count(tostring(problem), "quoting: "), 1, "the error that quotes the refused frame's")
+expect(Memory.Step(), 0, "the frame after the quoting one")
+
+-- What receives a packet can yield, which yields the frame. Both go on when it is resumed.
+local resumed: { string } = {}
+local yielding = Memory.AddPlayer(function()
+	table.insert(resumed, coroutine.yield("waiting"))
+	error("after a yield")
+end)
+local behind = Memory.AddPlayer(function()
+	arrived += 1
+end)
+yielding.Send(refusedHello())
+behind.Send(refusedHello())
+Memory.Step()
+arrived = 0
+local stepping = coroutine.create(function()
+	return pcall(Memory.Step :: any)
+end)
+local _, waiting = coroutine.resume(stepping)
+expect(waiting, "waiting", "what the frame yielded")
+expect(arrived, 0, "packets behind the one that waits")
+_, ran, problem = coroutine.resume(stepping, "on")
+expect(resumed[1], "on", "what the frame was resumed with")
+expect(arrived, 1, "packets behind the one that waited")
+expect(ran, false, "the frame that went on")
+expect(count(tostring(problem), "after a yield"), 1, "the error after the yield")
+print("pass: what receives a packet can yield, and is thrown for afterwards")
 
 -- A timer that runs a frame ends the one it is in, which is thrown once as well.
 Memory.Client.Delay(0, Memory.Step)
@@ -148,7 +214,7 @@ coroutine.wrap(function()
 end)()
 expect(Memory.Step(), 1, "packets that arrived, of one from a player who left and one other")
 local another = Memory.AddPlayer(function() end)
-expect(another.Player.Name, "Player8", "the name after a player left")
+expect(another.Player.Name, "Player12", "the name after a player left")
 local junk: { any } = table.create(10000)
 for _ = 1, 400 do
 	if next(held) == nil then
