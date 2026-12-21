@@ -83,17 +83,25 @@ local function collect()
 	end
 end
 table.clear(tails)
-for index, metatable in { { __mode = "v" }, { __metatable = false } } :: { any } do
+for index, metatable in { { __mode = "v" }, { __metatable = false }, {} } :: { any } do
 	coroutine.wrap(function()
 		local part = roblox.Instance.new("Part")
 		part.Name = `C{index}`
 		buffer.writeu16(tail, FRAME_HEADER, index)
-		sender.Send(tail, setmetatable({ part }, metatable))
+		local list: { [number]: Instance } = { part }
+		if index == 3 then
+			list[2 ^ 32] = part
+		end
+		sender.Send(tail, setmetatable(list :: any, metatable))
 	end)()
 end
 collect()
 Memory.Step()
-expect(table.concat(tails, ", "), "1 C1, 2 C2", "the instances of a weak and a locked list")
+expect(
+	table.concat(tails, ", "),
+	"1 C1, 2 C2, 3 C3",
+	"the instances of a weak, a locked and a sparse list"
+)
 print("pass: a packet keeps the instances it was sent with")
 
 -- What receives a packet throws. The packets behind it still arrive in that frame, which
@@ -129,13 +137,19 @@ local quoting = Memory.AddPlayer(function()
 	local _, refusal = pcall(Memory.Step :: any)
 	error(`quoting: {refusal}`)
 end)
+local adding = Memory.AddPlayer(function()
+	local _, refusal = pcall(Memory.Step :: any)
+	error(`{refusal}\nand more`, 0)
+end)
 failingToo.Send(refusedHello())
 quoting.Send(refusedHello())
+adding.Send(refusedHello())
 Memory.Step()
 ran, problem = pcall(Memory.Step :: any)
 expect(ran, false, "the frame of an error that quotes another")
 expect(count(tostring(problem), "the test's own"), 1, "the first error")
 expect(count(tostring(problem), "quoting: "), 1, "the error that quotes the refused frame's")
+expect(count(tostring(problem), "and more"), 1, "the error that adds to the refused frame's")
 expect(Memory.Step(), 0, "the frame after the quoting one")
 
 -- What receives a packet can yield, which yields the frame. Both go on when it is resumed.
@@ -214,7 +228,7 @@ coroutine.wrap(function()
 end)()
 expect(Memory.Step(), 1, "packets that arrived, of one from a player who left and one other")
 local another = Memory.AddPlayer(function() end)
-expect(another.Player.Name, "Player12", "the name after a player left")
+expect(another.Player.Name, "Player13", "the name after a player left")
 local junk: { any } = table.create(10000)
 for _ = 1, 400 do
 	if next(held) == nil then

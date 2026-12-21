@@ -83,8 +83,9 @@ local NESTED_FRAME = "Step and Settle cannot run inside a frame, as from a liste
 -- Whether an error is that of a frame refused inside another, and not one that quotes it. Lune
 -- gives an error from another thread a prefix and a traceback.
 local function isRefusal(problem: unknown): boolean
-	local text = string.gsub(tostring(problem), "^runtime error: ", "")
-	return string.split(text, "\n")[1] == NESTED_FRAME
+	local text = tostring(problem)
+	local wrapped = `runtime error: {NESTED_FRAME}\nstack traceback:\n`
+	return text == NESTED_FRAME or string.sub(text, 1, #wrapped) == wrapped
 end
 
 -- An error with where it was thrown. That of a refused frame was kept with where it was run
@@ -158,7 +159,11 @@ local function copy(packet: buffer, references: any): (buffer, any)
 		return copied, references
 	end
 	-- Not a clone, which would have the list's metatable and could hold its values weakly.
-	return copied, table.move(references, 1, table.maxn(references), 1, {})
+	local list = {}
+	for key, value in next, references do
+		rawset(list, key, value)
+	end
+	return copied, list
 end
 
 local function newChannel(isReliable: boolean): Channel
