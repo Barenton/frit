@@ -7,7 +7,8 @@ set -eu
 start=$(pwd)
 cd "$(dirname "$0")/../.."
 base=${1:-main}
-revision=$(git rev-parse --verify --short "$base^{commit}")
+# In full: a branch can have the name of a short one.
+revision=$(git rev-parse --verify "$base^{commit}")
 place=${2:-frit-wide.rbxl}
 case $place in
 /*) ;;
@@ -18,25 +19,19 @@ work=$(pwd)/target/wide-studio
 studio=bench/wide/studio
 generated=$studio/generated
 
-# Frit at the baseline revision, built from a copy of that tree. An archive's files have their
-# commit's time, which can be older than the last baseline built here: with -m they have the
-# time they are extracted, and Cargo builds them again.
+# Frit at the baseline revision, built from a copy of that tree.
 rm -rf "$work/base-src"
 mkdir -p "$work/base-src"
-git archive "$revision" | tar -x -m -C "$work/base-src"
+git archive "$revision" | tar -x -C "$work/base-src"
 
 rm -rf "$generated"
 for build in base head; do
 	mkdir -p "$generated/$build"
 	cp bench/wide/network/wide.frit "$generated/$build/wide.frit"
 done
-# Each compiler has a target directory of its own: Cargo can take one of another checkout in a
-# shared directory for this one's.
-head=$(pwd)
-(cd "$studio" && CARGO_TARGET_DIR="$work/base-target" cargo run --quiet --release \
-	--manifest-path "$work/base-src/Cargo.toml" -- build --config base.toml)
-(cd "$studio" && CARGO_TARGET_DIR="$head/target" cargo run --quiet --release \
-	--manifest-path "$head/Cargo.toml" -- build --config head.toml)
+base_frit=$(sh bench/compiler.sh "$work/base-src" "$work/base-target")
+head_frit=$(sh bench/compiler.sh . "$work/head-target")
+(cd "$studio" && "$base_frit" build --config base.toml && "$head_frit" build --config head.toml)
 
 # As in bench/generate.sh: the server's link is given the harness's Handover module in the
 # place of Instance, so that the benchmark can connect to a build's remotes before it does.
@@ -48,13 +43,13 @@ for build in base head; do
 done
 
 changes=""
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
 	changes=" with uncommitted changes"
 fi
 cat >"$generated/Builds.luau" <<LUAU
 -- Written by studio.sh.
 return table.freeze({
-	Base = "$base $revision",
+	Base = "$base $(git rev-parse --short "$revision")",
 	Head = "$(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD)$changes",
 })
 LUAU

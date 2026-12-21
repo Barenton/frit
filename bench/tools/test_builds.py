@@ -15,7 +15,7 @@ import unittest
 
 BENCH = pathlib.Path(__file__).resolve().parents[1]
 COPIED = [
-    "generate.sh", "schemas/frit.frit", "schemas/frit.lock", "wide/studio.sh",
+    "compiler.sh", "generate.sh", "schemas/frit.frit", "schemas/frit.lock", "wide/studio.sh",
     "wide/network/wide.frit",
 ]
 IGNORED = "/target\n/tools\n/bench/generated\n/bench/wide/studio/generated\n"
@@ -58,7 +58,7 @@ class Builds(unittest.TestCase):
             (tools / name).chmod(0o755)
         self.environment = {
             name: value for name, value in os.environ.items()
-            if not name.startswith(("GIT_", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET", "FRIT"))
+            if not name.startswith(("GIT_", "CARGO_TARGET_", "CARGO_BUILD_", "FRIT"))
         }
         self.environment.update({
             "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
@@ -90,11 +90,31 @@ class Builds(unittest.TestCase):
         """The commit of the compiler that wrote a build's server."""
         return (self.root / "bench" / build / "server/Link.luau").read_text().split()[-1]
 
+    def misled(self):
+        """Ways to have Cargo hand out or run the compiler of the first commit: the settings that
+        do, with it built where they say."""
+        other = self.root.parent / "other"
+        self.run_in("git", "worktree", "add", "-q", str(other), self.commits["first"])
+        shared = str(self.root.parent / "elsewhere")
+        manifest = str(other / "Cargo.toml")
+        build = ("cargo", "build", "--quiet", "--release", "--manifest-path", manifest)
+        self.run_in(*build, CARGO_TARGET_DIR=shared)
+        # Where these scripts and a plain build in this checkout keep theirs.
+        for inside in ("target", "target/bench-compiler", "target/wide-studio/base-target"):
+            self.run_in(*build, CARGO_TARGET_DIR=str(self.root / inside))
+        host = re.search("^host: (.*)$", self.run_in("rustc", "-vV"), re.MULTILINE)[1]
+        runner = f"CARGO_TARGET_{host.upper().replace('-', '_')}_RUNNER"
+        return (
+            {}, {"CARGO_TARGET_DIR": shared}, {"CARGO_BUILD_BUILD_DIR": shared},
+            {runner: "true"}, {"CARGO_BUILD_TARGET": host},
+        )
+
     def test_each_baseline_is_compiled_by_its_own_revision(self):
-        elsewhere = str(self.root.parent / "elsewhere")
-        for mark, environment in (
-            ("first", {}), ("second", {}), ("first", {"CARGO_TARGET_DIR": elsewhere}),
-        ):
+        # A branch with the name of a commit's short form is another commit.
+        self.run_in("git", "branch", self.commits["first"][:7], self.commits["second"])
+        misled = self.misled()
+        for mark, environment in (("first", misled[0]), ("second", misled[1]),
+                                  ("first", misled[2]), ("second", misled[3])):
             with self.subTest(mark, **environment):
                 place = str(self.root.parent / "wide.rbxl")
                 self.run_in("sh", "bench/wide/studio.sh", self.commits[mark], place, **environment)
@@ -110,25 +130,40 @@ class Builds(unittest.TestCase):
         return dict(re.findall(r'^\t(\w+) = "?([^",]*)"?,$', written, re.MULTILINE))
 
     def test_the_subjects_are_compiled_by_the_commit_they_record(self):
-        # A target directory shared with another checkout holds its compiler, not this one's.
-        shared = str(self.root.parent / "elsewhere")
-        other = self.root.parent / "other"
-        self.run_in("git", "worktree", "add", "-q", str(other), self.commits["first"])
-        self.run_in("cargo", "build", "--quiet", "--release", "--manifest-path",
-                    str(other / "Cargo.toml"), CARGO_TARGET_DIR=shared)
-        for environment in ({}, {"CARGO_TARGET_DIR": shared}):
-            with self.subTest(**environment):
-                build = self.build(**environment)
+        misled = self.misled()
+        config = self.root.parent / ".cargo/config.toml"
+        config.parent.mkdir()
+        for environment in (*misled, None):
+            if environment is None:
+                shared = misled[1]["CARGO_TARGET_DIR"]
+                config.write_text(f'[build]\nbuild-dir = "{shared}"\ntarget-dir = "{shared}"\n')
+            with self.subTest(environment):
+                build = self.build(**(environment or {}))
                 self.assertEqual(build["Commit"], self.commits["third"])
                 self.assertEqual(self.run_in("git", "status", "--porcelain"), "")
                 self.assertEqual((build["Changed"], build["Frit"]), ("false", "third"))
                 self.assertEqual(self.mark("generated/frit"), "third")
                 self.assertEqual(self.mark("generated/frit-batched"), "third")
 
+    def test_a_build_that_fails_leaves_none_to_measure(self):
+        self.build()
+        given = self.root.parent / "given"
+        given.write_text("#!/bin/sh\n[ $# = 1 ] && echo frit 1 && exit\nexit 42\n")
+        given.chmod(0o755)
+        (self.root / "src/main.rs").write_text("not Rust")
+        for environment in ({"FRIT": str(given)}, {"FRIT": "true"}, {}):
+            with self.subTest(**environment):
+                failed = subprocess.run(
+                    ("sh", "bench/generate.sh"), cwd=self.root, capture_output=True,
+                    env={**self.environment, **environment},
+                )
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertFalse((self.root / "bench/generated/Build.luau").exists())
+
     def test_a_compiler_that_may_be_of_another_commit_is_recorded_as_changed(self):
         self.build()
         given = self.root.parent / "given"
-        shutil.copy(self.root / "target/release/frit", given)
+        shutil.copy(self.root / "target/bench-compiler/release/frit", given)
         self.assertEqual(self.build(FRIT=str(given))["Changed"], "true")
         with open(self.root / "src/main.rs", "a", encoding="utf-8") as file:
             file.write("// not committed\n")

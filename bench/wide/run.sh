@@ -4,13 +4,12 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
-root=$(pwd)
+frit=$(sh bench/compiler.sh . "$(pwd)/target/bench-compiler")
 # The pinned tools only run from inside the repository.
 work=$(pwd)/target/bench-wide
 rm -rf "$work"
 mkdir -p "$work"
 cp -r bench/wide/. "$work"
 cd "$work"
-CARGO_TARGET_DIR="$root/target" cargo run --quiet --release \
-	--manifest-path "$root/Cargo.toml" -- build >/dev/null
+"$frit" build >/dev/null
 lune run run.luau "${1:-300}"
