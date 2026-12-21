@@ -130,8 +130,8 @@ jobs:
       - run: sh tests/typecheck.sh
       - run: sh tests/headless.sh
       - run: cargo test --test shapes
-      - run: stylua --check runtime tests/fixtures tests/studio tests/headless bench/src target/tmp/shapes
-      - run: selene runtime tests/fixtures tests/studio tests/headless bench/src target/tmp/shapes
+      - run: stylua --check runtime tests/fixtures tests/studio tests/headless bench/src bench/wide target/tmp/shapes
+      - run: selene runtime tests/fixtures tests/studio tests/headless bench/src bench/wide target/tmp/shapes
 
   # The one check to require. It fails unless every job above passed or the gate found the
   # tree already verified.
