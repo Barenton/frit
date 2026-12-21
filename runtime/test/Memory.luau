@@ -85,7 +85,11 @@ local NESTED_FRAME = "Step and Settle cannot run inside a frame, as from a liste
 local function isRefusal(problem: unknown): boolean
 	local text = tostring(problem)
 	local wrapped = `runtime error: {NESTED_FRAME}\nstack traceback:\n`
-	return text == NESTED_FRAME or string.sub(text, 1, #wrapped) == wrapped
+	if string.sub(text, 1, #wrapped) ~= wrapped then
+		return text == NESTED_FRAME
+	end
+	-- The lines of a traceback are indented, and one that a test added is not.
+	return string.find(string.sub(text, #wrapped), "\n[^\t]") == nil
 end
 
 -- An error with where it was thrown. That of a refused frame was kept with where it was run

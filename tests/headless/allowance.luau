@@ -420,6 +420,8 @@ local turns: { [Recipient]: number } = {}
 local last: Recipient, after: Recipient? = nil :: any, nil
 for _ = 1, 5 do
 	last, after = exactFrame(after)
+	-- Nothing is left in this frame for another flush to send, and the turn stays where it is.
+	Server.Flush()
 	for _, recipient in served do
 		turns[recipient] = (turns[recipient] or 0) + 1
 	end
@@ -541,6 +543,48 @@ for _ = 1, 3 do
 end
 check(pending(waiting) == 0, `{nameOf(waiting)} waits behind those who join`)
 print("pass: players who join wait behind those who were there")
+
+-- The turn is no other order. FireAll goes by who got ready first, which shows when the server's
+-- queues have room for two more messages. The last one served has room of its own for one, the
+-- one left out gets the other, and who joined after gets none.
+line = replaceEveryone(SERVED + 1)
+for index = 1, SERVED do
+	queueExactly(line[index], 1)
+end
+local early = line[SERVED + 1]
+reply(early, 1)
+local late = join()
+Memory.Step(FRAME_SECONDS)
+check(Server.IsReady(late.Player), `{nameOf(late)} is not ready`)
+for index = 1, SERVED do
+	reply(line[index], if index == SERVED then RECIPIENT_MESSAGES - 3 else RECIPIENT_MESSAGES)
+end
+local _, _, refused = Server.Shop.FindReply.FireAll(1)
+check(refused ~= nil and refused[early.Player] == nil, `FireAll skipped {nameOf(early)}`)
+check(refused[late.Player] == "QueueFull", `FireAll had room for {nameOf(late)}`)
+print("pass: FireAll goes by who got ready first")
+
+-- What the shared allowance has left is little for the next in line, which leaves. A second flush
+-- in the frame sends it to the one after, whose own allowance in the next frame is whole.
+line = replaceEveryone(SERVED + 2)
+for index = 1, SERVED - 1 do
+	queueExactly(line[index], 1)
+end
+reply(line[SERVED], REPLIES - 1)
+for _ = 1, STOCKS do
+	queue(line[SERVED])
+end
+queue(line[SERVED + 1])
+local following = line[SERVED + 2]
+reply(following, 1)
+Memory.Step(FRAME_SECONDS)
+check(pending(line[SERVED + 1]) == 1, `{nameOf(line[SERVED + 1])} was not left out`)
+leave(line[SERVED + 1])
+Server.Flush()
+queueExactly(following, 1)
+Memory.Step(FRAME_SECONDS)
+check(pending(following) == 0, `the second flush sent {nameOf(following)} nothing`)
+print("pass: a second flush uses what is left when the one it was too little for leaves")
 
 -- A small queue first leaves the last one served less of the shared allowance than its own, but
 -- its next message is more than either.

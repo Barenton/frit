@@ -151,10 +151,13 @@ local sessions: { [Player]: Session } = {}
 local sessionCount = 0
 -- Sessions that are `Ready`, in the order they became ready.
 local readySessions: { Session } = {}
+-- The same sessions as a line that goes round, and whose turn is first in it. Its end is just
+-- before that one.
+local flushLine: { Session } = {}
 local flushCursor = 1
--- Whether the shared allowance has left a recipient out in this frame, which ends the frame's
--- reliable packets and settles whose turn is next.
-local leftOut = false
+-- Whether the shared allowance has left a recipient out in this frame, which settles whose turn
+-- is first in the next.
+local turnSettled = false
 local flushing = false
 -- Batched unreliable messages for every player that is ready when they are sent.
 local sharedBatch = Batch.new(BATCH_BYTES, false)
@@ -257,11 +260,13 @@ local function leaveReady(session: Session)
 	local index = table.find(readySessions, session)
 	if index then
 		table.remove(readySessions, index)
-		if index < flushCursor then
+		local place = table.find(flushLine, session) :: number
+		table.remove(flushLine, place)
+		if place < flushCursor then
 			flushCursor -= 1
 		end
 		-- Past the last recipient is the first one's turn, not that of whoever joins next.
-		if flushCursor > #readySessions then
+		if flushCursor > #flushLine then
 			flushCursor = 1
 		end
 	end
@@ -358,12 +363,12 @@ local function receiveControl(session: Session, packet: buffer, size: number): b
 		end
 		session.State = "Ready"
 		session.Outbox = Outbox.new()
-		-- Behind everyone who waits for a turn. The line starts at the cursor and goes round, so
-		-- its end is just before it.
+		table.insert(readySessions, session)
+		-- Behind everyone who waits for a turn.
 		if flushCursor == 1 then
-			table.insert(readySessions, session)
+			table.insert(flushLine, session)
 		else
-			table.insert(readySessions, flushCursor, session)
+			table.insert(flushLine, flushCursor, session)
 			flushCursor += 1
 		end
 		runCallbacks(readyCallbacks, session, "Ready")
@@ -890,15 +895,13 @@ local function flush()
 			sendBatch(session.Batch, session)
 		end
 	end
-	if leftOut then
-		flushing = false
-		return
-	end
-	local count = #readySessions
+	local count = #flushLine
 	local index = flushCursor
-	flushCursor = 1
+	if not turnSettled then
+		flushCursor = 1
+	end
 	for _ = 1, count do
-		local session = readySessions[index]
+		local session = flushLine[index]
 		local outbox = session.Outbox
 		if outbox and outbox.Messages > 0 then
 			while outbox.Messages > 0 do
@@ -920,10 +923,13 @@ local function flush()
 				end
 			end
 			-- A message that its recipient's own allowance still holds was stopped by the shared
-			-- one: this recipient was left out, and the next frame starts with it.
+			-- one: this recipient was left out, and the next frame starts with it, unless an
+			-- earlier flush in this frame left out another.
 			if outbox.Messages > 0 and Outbox.NextBytes(outbox) <= session.FrameBytes then
-				flushCursor = index
-				leftOut = true
+				if not turnSettled then
+					flushCursor = index
+					turnSettled = true
+				end
 				break
 			end
 		end
@@ -934,7 +940,7 @@ end
 
 local function onHeartbeat()
 	frameBytesLeft = FRAME_BYTES_TOTAL
-	leftOut = false
+	turnSettled = false
 	for _, session in readySessions do
 		session.FrameBytes = FRAME_BYTES_PER_RECIPIENT
 	end
@@ -963,8 +969,9 @@ local function close()
 	table.clear(sessions)
 	sessionCount = 0
 	table.clear(readySessions)
+	table.clear(flushLine)
 	flushCursor = 1
-	leftOut = false
+	turnSettled = false
 	totalQueueBytes = 0
 	totalQueueMessages = 0
 	pendingSession = nil

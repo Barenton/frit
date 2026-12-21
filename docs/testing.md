@@ -82,9 +82,9 @@ back to stay inside the [packet budget](spec/runtime.md#batching-and-flushing).
   each machine. What both sides report with `warn` therefore comes out
   together.
 - The runtime has to provide `warn`, which Lune does. Roblox's datatypes are
-  not defined outside Roblox, so a message that carries a `Vector3`, a
-  `CFrame`, a `Color3` or another of them cannot be sent. Events without them
-  in the same schema work.
+  not defined outside Roblox, so a side cannot read a message that carries a
+  `Vector3`, a `CFrame`, a `Color3` or another of them. Events without them in
+  the same schema work.
 - An [Instance reference](spec/schema.md#instance-references) needs an
   instance that passes its class check. Lune's `@lune/roblox` library makes
   ones that do, such as `Instance.new("Part")`. They always arrive, where in
