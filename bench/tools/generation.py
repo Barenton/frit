@@ -71,19 +71,21 @@ def frit_row():
     return "| Frit | " + " | ".join(cells) + " |"
 
 
-def main():
-    print("| | Time to generate, ms | Server module | Client module |")
-    print("| --- | --- | --- | --- |")
-    for name, folder, command in COMPILERS:
-        output = BENCH / "generated" / folder
-        output.mkdir(parents=True, exist_ok=True)
-
+def other_row(name, folder, command):
+    # Beside the schemas it reads, and not in the build that sessions measure. The pinned tools
+    # only run from inside the repository.
+    (BENCH.parent / "target").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BENCH.parent / "target") as directory:
+        root = pathlib.Path(directory)
+        shutil.copytree(BENCH / "schemas", root / "schemas")
+        output = root / "generated" / folder
+        output.mkdir(parents=True)
         seconds = []
         for _ in range(RUNS):
             started = time.perf_counter()
             subprocess.run(
                 command,
-                cwd=BENCH / "schemas",
+                cwd=root / "schemas",
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -94,7 +96,14 @@ def main():
         for module in ("Server.luau", "Client.luau"):
             path = output / module
             cells.append(f"{lines(path)} lines, {path.stat().st_size} bytes")
-        print(f"| {name} | " + " | ".join(cells) + " |")
+    return f"| {name} | " + " | ".join(cells) + " |"
+
+
+def main():
+    print("| | Time to generate, ms | Server module | Client module |")
+    print("| --- | --- | --- | --- |")
+    for name, folder, command in COMPILERS:
+        print(other_row(name, folder, command))
     print(frit_row())
 
 

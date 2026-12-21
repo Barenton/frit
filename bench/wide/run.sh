@@ -4,10 +4,10 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
-frit=$(sh bench/compiler.sh . "$(pwd)/target/bench-compiler")
 # The pinned tools only run from inside the repository.
 work=$(pwd)/target/bench-wide
 rm -rf "$work"
+frit=$(sh bench/compiler.sh . "$(pwd)/target/bench-compiler")
 mkdir -p "$work"
 cp -r bench/wide/. "$work"
 cd "$work"
