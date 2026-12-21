@@ -371,6 +371,17 @@ validation, bounded work or modular output.
 The thresholds are in the
 [results](results/2026-12-13/README.md#budgets).
 
+Sessions of one build vary. On the mixed workload with 8 clients, ten Studio
+sessions of FritBatched built from `main` had a server time a packet with a
+standard deviation of 1.9% of its mean, and ten of the wide-message change
+3.9%. Between two sessions run one after the other, the difference varied by
+4.9 points. Three sessions a side, which the budget check needs at least,
+settle a difference of about 10% at 8 clients and not one of a few percent.
+To compare two builds of Frit that close, run about ten pairs of sessions,
+taking turns to go first, count each session as one sample, and give a
+confidence interval for the paired differences: with ten pairs, the 95%
+interval was about 3.5 points either side.
+
 ## Release evidence
 
 The reports behind a release are attached to it, so that its numbers can be
