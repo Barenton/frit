@@ -91,8 +91,10 @@ and a packet of 16-argument messages must allocate no more than one of
 one-argument messages. Those decoders end with a call to the message's encoder
 in a branch that never runs, for the type checker, and `headless/dead.luau`
 checks that the compiler drops it: every message module compiles to the same
-bytecode without those branches at `-O1` and `-O2`. All five run under
-[Lune](https://github.com/lune-org/lune), which `rokit.toml` pins:
+bytecode without those branches at `-O1` and `-O2`. `headless/reentry.luau`
+checks that a listener cannot run a frame of its own while its packet has
+frames left. All six run under [Lune](https://github.com/lune-org/lune), which
+`rokit.toml` pins:
 
 ```sh
 sh tests/headless.sh

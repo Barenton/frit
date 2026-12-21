@@ -527,6 +527,12 @@ soon as the current one returns or yields, so the order above is the order in
 which listeners start. It is not the order in which yielding listeners
 finish.
 
+A side receives one packet at a time. The engine calls a remote's handlers
+from its scheduler and not from inside a script's call, so every listener of
+a packet has started before the next packet is decoded, and the transport
+relies on that without checking it. The test build's `Memory` refuses to run
+a frame inside another for the same reason.
+
 Decoding is finished before the first listener starts. Each message is decoded
 once, and every listener for it receives the same values, so a listener that
 changes a table it was given changes what later listeners see.

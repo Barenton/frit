@@ -74,6 +74,7 @@ local onLost: (() -> ())? = nil
 
 -- What threads that a transport resumed have thrown since the last frame ended.
 local failures: { string } = {}
+local inFrame = false
 
 local function resume(thread: thread, ...: any)
 	local ok, problem = coroutine.resume(thread, ...)
@@ -356,10 +357,7 @@ local function deliver(waiting: { () -> () }): number
 	return count
 end
 
--- One frame: moves the clock on by `seconds`, runs the timers that are due, lets both
--- sides flush, and delivers what was waiting. Returns how many packets that was, and how
--- many notices. What the frame's listeners send in answer waits for the next one.
-local function frame(seconds: number): (number, number)
+local function runFrame(seconds: number): (number, number)
 	nowSeconds += seconds
 	local due = nextDue()
 	while due do
@@ -372,6 +370,33 @@ local function frame(seconds: number): (number, number)
 	fireClientHeartbeat(seconds)
 	local noticed = deliver(notices)
 	local delivered = deliver(packets)
+	return delivered, noticed
+end
+
+local function traced(problem: unknown): string
+	return debug.traceback(tostring(problem), 2)
+end
+
+-- One frame: moves the clock on by `seconds`, runs the timers that are due, lets both
+-- sides flush, and delivers what was waiting. Returns how many packets that was, and how
+-- many notices. What the frame's listeners send in answer waits for the next one.
+--
+-- A frame cannot run inside another, from a listener, a callback or a timer. The engine
+-- hands a side one packet at a time and never from inside a script's call, and a transport
+-- is written for that: a packet received while another is being delivered would take the
+-- place of what is left of it.
+local function frame(seconds: number): (number, number)
+	if inFrame then
+		local problem = "Step and Settle cannot run inside a frame, as from a listener"
+		table.insert(failures, debug.traceback(problem, 2))
+		error(problem, 2)
+	end
+	inFrame = true
+	local ran, delivered, noticed = xpcall(runFrame, traced, seconds)
+	inFrame = false
+	if not ran then
+		error(delivered, 0)
+	end
 	if #failures > 0 then
 		local problem = table.concat(failures, "\n")
 		table.clear(failures)

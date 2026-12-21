@@ -142,7 +142,7 @@ cp -r tests/headless/. "$headless"
 	for solver in false true; do
 		echo "$headless, new solver: $solver"
 		luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
-			--no-strict-dm-types net run.luau wide.luau dead.luau
+			--no-strict-dm-types net run.luau wide.luau dead.luau reentry.luau
 	done
 
 	# A decoder of more than three arguments has its values checked by passing them to its

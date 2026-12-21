@@ -59,7 +59,7 @@ these in its place.
 | Member | Does |
 | --- | --- |
 | `Memory.Player` | The one player. The server sees it as already in the game. It is a table with `Name` and `UserId`, and a test can add what its code reads from a player, such as a `GetAttribute` function. |
-| `Memory.Step(seconds: number?): number` | Runs one frame: moves the clock on by `seconds`, runs the timers that came due, lets both sides flush, and delivers the packets that were waiting. Returns how many packets it delivered. What listeners send in answer waits for the next frame. |
+| `Memory.Step(seconds: number?): number` | Runs one frame: moves the clock on by `seconds`, runs the timers that came due, lets both sides flush, and delivers the packets that were waiting. Returns how many packets it delivered. What listeners send in answer waits for the next frame. A frame cannot run inside another: called from a listener, a callback or a timer, `Step` throws, and so does the frame it was called in, once it is over. |
 | `Memory.Settle()` | Runs frames without moving the clock until one passes with nothing to deliver. |
 | `Memory.Spawn(callback, ...): Results` | Calls a function that may yield, such as `StartAsync` or `CallAsync`. The table it returns holds what the function returned once it has, and `n` is 0 until then. An error it throws after it has waited is thrown by the `Step` or `Settle` it happened in, once the frame is over. |
 | `Memory.Leave()` | Takes the player out of the game, as the server sees a disconnect. |
