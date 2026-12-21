@@ -10,7 +10,7 @@ export type Summary = {
 	Max: number,
 }
 
-local EMPTY: Summary = table.freeze({
+local EMPTY = table.freeze({
 	Count = 0,
 	Total = 0,
 	Mean = 0,
@@ -18,7 +18,7 @@ local EMPTY: Summary = table.freeze({
 	P95 = 0,
 	P99 = 0,
 	Max = 0,
-})
+}) :: Summary
 
 -- Nearest rank: the smallest value with at least `fraction` of the samples at or below it.
 local function percentile(sorted: { number }, fraction: number): number

@@ -161,8 +161,11 @@ local function churnAsync(
 			end
 		end
 		churn.JoinsRequested += 1
-		local added = StudioTestService ~= nil
-			and pcall(StudioTestService.AddPlayers, StudioTestService, 1)
+		local service = StudioTestService
+		local added = false
+		if service then
+			added = pcall(service.AddPlayers, service, 1)
+		end
 		if not added then
 			churn.JoinsRefused += 1
 		end

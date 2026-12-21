@@ -47,6 +47,15 @@ local function subjectInTurn(subjects: string, store: string?): string
 	return names[(turn - 1) % #names + 1]
 end
 
+-- A setting's value when it is text that is not empty.
+local function textOf(value: unknown): string?
+	return if type(value) == "string" and value ~= "" then value else nil
+end
+
+local function numberOf(value: unknown): number?
+	return if type(value) == "number" then value else nil
+end
+
 -- Settings come from the arguments of a StudioTestService test, or from attributes on
 -- Workspace when the place is played by hand. Without either, the place does nothing.
 local function readSettings(): (Runner.Settings?, boolean)
@@ -54,37 +63,35 @@ local function readSettings(): (Runner.Settings?, boolean)
 	if StudioTestService then
 		ok, arguments = pcall(StudioTestService.GetTestArgs, StudioTestService)
 	end
-	if ok and type(arguments) == "table" and type(arguments.Subject) == "string" then
-		return {
-			Subject = arguments.Subject,
-			Profile = arguments.Profile or "Smoke",
-			Clients = arguments.Clients or 1,
-			Only = arguments.Only,
-			ResultsUrl = arguments.ResultsUrl,
-			Machine = arguments.Machine,
-		},
-			true
+	if ok and type(arguments) == "table" then
+		local given = arguments :: { [string]: unknown }
+		local subject = textOf(given.Subject)
+		if subject then
+			return {
+				Subject = subject,
+				Profile = textOf(given.Profile) or "Smoke",
+				Clients = numberOf(given.Clients) or 1,
+				Only = textOf(given.Only),
+				ResultsUrl = textOf(given.ResultsUrl),
+				Machine = textOf(given.Machine),
+			},
+				true
+		end
 	end
 
-	local subject = Workspace:GetAttribute("BenchSubject")
-	if type(subject) ~= "string" or subject == "" then
+	local subject = textOf(Workspace:GetAttribute("BenchSubject"))
+	if not subject then
 		return nil, false
 	end
-	local only = Workspace:GetAttribute("BenchOnly")
-	local resultsUrl = Workspace:GetAttribute("BenchResultsUrl")
-	local resultsStore = Workspace:GetAttribute("BenchResultsStore")
-	local machine = Workspace:GetAttribute("BenchMachine")
-	local store = if type(resultsStore) == "string" and resultsStore ~= ""
-		then resultsStore
-		else nil
+	local store = textOf(Workspace:GetAttribute("BenchResultsStore"))
 	return {
 		Subject = subjectInTurn(subject, store),
-		Profile = Workspace:GetAttribute("BenchProfile") or "Smoke",
-		Clients = Workspace:GetAttribute("BenchClients") or 1,
-		Only = if type(only) == "string" and only ~= "" then only else nil,
-		ResultsUrl = if type(resultsUrl) == "string" and resultsUrl ~= "" then resultsUrl else nil,
+		Profile = textOf(Workspace:GetAttribute("BenchProfile")) or "Smoke",
+		Clients = numberOf(Workspace:GetAttribute("BenchClients")) or 1,
+		Only = textOf(Workspace:GetAttribute("BenchOnly")),
+		ResultsUrl = textOf(Workspace:GetAttribute("BenchResultsUrl")),
 		ResultsStore = store,
-		Machine = if type(machine) == "string" and machine ~= "" then machine else nil,
+		Machine = textOf(Workspace:GetAttribute("BenchMachine")),
 	},
 		false
 end
@@ -177,6 +184,10 @@ local function runAsync(settings: Runner.Settings): { [string]: any }
 	}
 end
 
+local function traced(problem: unknown): string
+	return debug.traceback(tostring(problem), 2)
+end
+
 local function main()
 	local settings, fromTestService = readSettings()
 	if settings == nil then
@@ -184,7 +195,7 @@ local function main()
 	end
 
 	setStatus("Starting")
-	local ok, outcome = xpcall(runAsync, debug.traceback, settings)
+	local ok, outcome = xpcall(runAsync, traced, settings)
 	local report: { [string]: any } = if ok then outcome else { Error = tostring(outcome) }
 
 	local json = HttpService:JSONEncode(report)

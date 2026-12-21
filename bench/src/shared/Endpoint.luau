@@ -255,7 +255,7 @@ local function loadAsync(side: Messages.Side, subject: Subject.Subject): Endpoin
 		ReceiveTimer.ConnectAfter(timer, remote)
 	end
 
-	self = {
+	local created: Endpoint = {
 		Side = side,
 		Loaded = loaded,
 		LoadSeconds = loadSeconds,
@@ -295,6 +295,7 @@ local function loadAsync(side: Messages.Side, subject: Subject.Subject): Endpoin
 		SendKbpsTotal = 0,
 		ReceiveKbpsTotal = 0,
 	}
+	self = created
 
 	for _, name in Messages.Order do
 		if Messages.ByName[name].From ~= side then

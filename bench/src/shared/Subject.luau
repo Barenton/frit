@@ -61,17 +61,19 @@ end
 -- All three compilers reuse a remote that already exists under the expected name, which is what
 -- lets the server connect to it before they do.
 local function createRemotes(specs: { RemoteSpec }): { Remote }
-	local remotes: { Remote } = table.create(#specs)
+	local remotes = table.create(#specs) :: { Remote }
 	for index, spec in specs do
 		local parent: Instance = ReplicatedStorage
 		if spec.Folder then
 			local folder = ReplicatedStorage:FindFirstChild(spec.Folder)
-			if folder == nil then
-				folder = Instance.new("Folder")
-				folder.Name = spec.Folder
-				folder.Parent = ReplicatedStorage
+			if folder then
+				parent = folder
+			else
+				local created = Instance.new("Folder")
+				created.Name = spec.Folder
+				created.Parent = ReplicatedStorage
+				parent = created
 			end
-			parent = folder
 		end
 
 		local instance: Instance = if spec.Reliable
@@ -87,7 +89,7 @@ end
 -- Makes the remotes without naming or parenting them, and offers them to the subject, which
 -- takes them when it creates its own.
 local function createOwnedRemotes(specs: { RemoteSpec }): { Remote }
-	local remotes: { Remote } = table.create(#specs)
+	local remotes = table.create(#specs) :: { Remote }
 	for index, spec in specs do
 		local instance: Instance = if spec.Reliable
 			then Instance.new("RemoteEvent")
@@ -99,7 +101,7 @@ local function createOwnedRemotes(specs: { RemoteSpec }): { Remote }
 end
 
 local function waitForRemotesAsync(specs: { RemoteSpec }): { Remote }
-	local remotes: { Remote } = table.create(#specs)
+	local remotes = table.create(#specs) :: { Remote }
 	for index, spec in specs do
 		local parent: Instance = ReplicatedStorage
 		if spec.Folder then

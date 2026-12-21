@@ -11,7 +11,7 @@ local SEED = 20261214
 -- count.
 local function random(): { buffer }
 	local generator = Random.new(SEED)
-	local buffers: { buffer } = table.create(POOL_SIZE)
+	local buffers = table.create(POOL_SIZE) :: { buffer }
 	for index = 1, POOL_SIZE do
 		local length = generator:NextInteger(0, MAX_LENGTH)
 		local junk = buffer.create(length)
@@ -43,7 +43,7 @@ local function truncated(packets: { buffer }): { buffer }
 		return cuts
 	end
 
-	local pool: { buffer } = table.create(POOL_SIZE)
+	local pool = table.create(POOL_SIZE) :: { buffer }
 	for index = 1, POOL_SIZE do
 		pool[index] = cuts[math.floor((index - 1) * #cuts / POOL_SIZE) + 1]
 	end

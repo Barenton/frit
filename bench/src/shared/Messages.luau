@@ -41,10 +41,10 @@ local BY_NAME: { [string]: Message } = {
 
 -- Every subject sends the same values, so the pools are filled once from a fixed seed.
 local random = Random.new(SEED)
-local positions: { Vector3 } = table.create(POOL_SIZE)
-local yaws: { number } = table.create(POOL_SIZE)
-local throttles: { number } = table.create(POOL_SIZE)
-local steers: { number } = table.create(POOL_SIZE)
+local positions = table.create(POOL_SIZE) :: { Vector3 }
+local yaws = table.create(POOL_SIZE) :: { number }
+local throttles = table.create(POOL_SIZE) :: { number }
+local steers = table.create(POOL_SIZE) :: { number }
 for slot = 1, POOL_SIZE do
 	positions[slot] = Vector3.new(
 		random:NextNumber(-2048, 2048),
@@ -56,7 +56,7 @@ for slot = 1, POOL_SIZE do
 	steers[slot] = random:NextNumber(-1, 1)
 end
 
-local allItems: { Item } = table.create(MAX_ITEMS)
+local allItems = table.create(MAX_ITEMS) :: { Item }
 for slot = 1, MAX_ITEMS do
 	allItems[slot] = {
 		id = random:NextInteger(0, 4294967295),
@@ -65,7 +65,7 @@ for slot = 1, MAX_ITEMS do
 	}
 end
 
-local chatBytes: { number } = table.create(CHAT_LENGTH)
+local chatBytes = table.create(CHAT_LENGTH) :: { number }
 for index = 1, CHAT_LENGTH do
 	chatBytes[index] = random:NextInteger(97, 122)
 end
@@ -77,7 +77,7 @@ local function inventoryOf(count: number): { Item }
 	local items = inventories[count]
 	if items == nil then
 		assert(count >= 0 and count <= MAX_ITEMS, "inventory size out of range")
-		items = table.move(allItems, 1, count, 1, table.create(count))
+		items = table.move(allItems, 1, count, 1, table.create(count) :: { Item })
 		inventories[count] = items
 	end
 	return items
