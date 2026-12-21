@@ -469,39 +469,78 @@ for _, case in exactCases do
 	print(`pass: {case.name} leaving after both allowances were used up at once`)
 end
 
--- The last in line is left out, and between that frame's flush and the next it leaves and two
--- others get ready. The turn goes round to the first in line, not to who took the place.
-line = replaceEveryone(SERVED + 1)
-for _, recipient in line do
-	queueExactly(recipient, 1)
-	queue(recipient)
-end
-local leaving = line[SERVED + 1]
+-- The last in line is left out, and between that frame's flush and the next frame it leaves and
+-- two others get ready. The turn goes round to the first in line, not to who took the place, and
+-- not when the game flushes again in the frame either.
 local tickId: number? = nil
 for id, message in Protocol.Messages do
 	if message.Name == "Wide.Tick" then
 		tickId = id
 	end
 end
-Server.Wide.Tick.On(function()
-	leave(leaving)
-end)
 local tick = buffer.create(FRAME_HEADER + 2)
 buffer.writeu16(tick, 0, tickId :: number)
 buffer.writeu16(tick, 2, 2)
-line[1].Joined.Send(tick)
-local newcomers = { join(), join() }
-check(frame(line[1]) == leaving, `{nameOf(leaving)} was not left out`)
-check(leaving.Left, `{nameOf(leaving)} did not leave`)
-for _, recipient in newcomers do
-	check(Server.IsReady(recipient.Player), `{nameOf(recipient)} is not ready`)
+for _, flushAgain in { false, true } do
+	line = replaceEveryone(SERVED + 1)
+	for _, recipient in line do
+		queueExactly(recipient, 1)
+		queue(recipient)
+	end
+	local leaving = line[SERVED + 1]
+	local disconnect = Server.Wide.Tick.On(function()
+		leave(leaving)
+	end)
+	line[1].Joined.Send(tick)
+	local newcomers = { join(), join() }
+	check(frame(line[1]) == leaving, `{nameOf(leaving)} was not left out`)
+	disconnect()
+	check(leaving.Left, `{nameOf(leaving)} did not leave`)
+	for _, recipient in newcomers do
+		check(Server.IsReady(recipient.Player), `{nameOf(recipient)} is not ready`)
+		queueExactly(recipient, 1)
+	end
+	if flushAgain then
+		Server.Flush()
+	end
+	for index = 1, SERVED do
+		queueExactly(line[index], 1)
+	end
+	frame(line[1])
+end
+print("pass: players who join do not take the turn that went round to the first")
+
+-- In every frame everyone it serves but one leaves, and as many join as it can serve. They wait
+-- behind that one, so it has its next turn when those who were there have had theirs.
+line = replaceEveryone(SERVED + 1)
+for _, recipient in line do
 	queueExactly(recipient, 1)
 end
-for index = 1, SERVED do
-	queueExactly(line[index], 1)
+local waiting = line[1]
+queue(waiting)
+for _ = 1, 3 do
+	-- Their handshakes arrive after the frame's flush, so they are in line for the next one.
+	local joining: { Recipient } = {}
+	for index = 1, SERVED do
+		joining[index] = join()
+	end
+	for _, recipient in recipients do
+		recipient.FrameBytes = 0
+	end
+	table.clear(served)
+	Memory.Step(FRAME_SECONDS)
+	check(#served >= SERVED, `{#served} players were served, not {SERVED}`)
+	for _, recipient in table.clone(served) do
+		if recipient ~= waiting then
+			leave(recipient)
+		end
+	end
+	for _, recipient in joining do
+		queueExactly(recipient, 1)
+	end
 end
-frame(line[1])
-print("pass: players who join do not take the turn that went round to the first")
+check(pending(waiting) == 0, `{nameOf(waiting)} waits behind those who join`)
+print("pass: players who join wait behind those who were there")
 
 -- A small queue first leaves the last one served less of the shared allowance than its own, but
 -- its next message is more than either.

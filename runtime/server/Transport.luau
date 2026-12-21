@@ -152,6 +152,9 @@ local sessionCount = 0
 -- Sessions that are `Ready`, in the order they became ready.
 local readySessions: { Session } = {}
 local flushCursor = 1
+-- Whether the shared allowance has left a recipient out in this frame, which ends the frame's
+-- reliable packets and settles whose turn is next.
+local leftOut = false
 local flushing = false
 -- Batched unreliable messages for every player that is ready when they are sent.
 local sharedBatch = Batch.new(BATCH_BYTES, false)
@@ -355,7 +358,14 @@ local function receiveControl(session: Session, packet: buffer, size: number): b
 		end
 		session.State = "Ready"
 		session.Outbox = Outbox.new()
-		table.insert(readySessions, session)
+		-- Behind everyone who waits for a turn. The line starts at the cursor and goes round, so
+		-- its end is just before it.
+		if flushCursor == 1 then
+			table.insert(readySessions, session)
+		else
+			table.insert(readySessions, flushCursor, session)
+			flushCursor += 1
+		end
 		runCallbacks(readyCallbacks, session, "Ready")
 		return true
 	elseif id == BYE then
@@ -880,6 +890,10 @@ local function flush()
 			sendBatch(session.Batch, session)
 		end
 	end
+	if leftOut then
+		flushing = false
+		return
+	end
 	local count = #readySessions
 	local index = flushCursor
 	flushCursor = 1
@@ -909,6 +923,7 @@ local function flush()
 			-- one: this recipient was left out, and the next frame starts with it.
 			if outbox.Messages > 0 and Outbox.NextBytes(outbox) <= session.FrameBytes then
 				flushCursor = index
+				leftOut = true
 				break
 			end
 		end
@@ -919,6 +934,7 @@ end
 
 local function onHeartbeat()
 	frameBytesLeft = FRAME_BYTES_TOTAL
+	leftOut = false
 	for _, session in readySessions do
 		session.FrameBytes = FRAME_BYTES_PER_RECIPIENT
 	end
@@ -948,6 +964,7 @@ local function close()
 	sessionCount = 0
 	table.clear(readySessions)
 	flushCursor = 1
+	leftOut = false
 	totalQueueBytes = 0
 	totalQueueMessages = 0
 	pendingSession = nil
