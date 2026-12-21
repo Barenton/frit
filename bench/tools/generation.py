@@ -6,7 +6,7 @@ Usage: generation.py
 Runs every compiler several times and prints, as a Markdown table, the median time of one run
 (process startup included) and the size of the modules it generated.
 
-Frit is the release build in `target/`, which `generate.sh` makes. It leaves a file alone
+Frit is compiled from this checkout first, as `generate.sh` does. It leaves a file alone
 when its contents are already right, so each of its runs is in an empty directory, where it
 has to write everything as the other compilers do.
 """
@@ -27,7 +27,6 @@ COMPILERS = [
 ]
 
 
-FRIT = BENCH.parent / "target" / "release" / "frit"
 FRIT_INPUTS = ["frit.toml", "schemas/frit.frit", "schemas/frit.lock"]
 
 
@@ -36,7 +35,17 @@ def lines(path):
         return sum(1 for _ in file)
 
 
+def compile_frit():
+    """Compiles this checkout's frit and returns where it is."""
+    compiled = subprocess.run(
+        ["sh", BENCH / "compiler.sh", BENCH.parent, BENCH.parent / "target" / "bench-compiler"],
+        stdout=subprocess.PIPE, text=True, check=True,
+    )
+    return compiled.stdout.strip()
+
+
 def frit_row():
+    frit = compile_frit()
     seconds = []
     sizes = {}
     for _ in range(RUNS):
@@ -46,7 +55,7 @@ def frit_row():
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(BENCH / name, root / name)
             started = time.perf_counter()
-            subprocess.run([FRIT, "build"], cwd=root, check=True)
+            subprocess.run([frit, "build"], cwd=root, check=True)
             seconds.append(time.perf_counter() - started)
 
             generated = root / "generated" / "frit"

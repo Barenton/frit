@@ -14,8 +14,9 @@ CARGO_TARGET_DIR=$(cd "$2" && pwd)
 CARGO_BUILD_BUILD_DIR=$CARGO_TARGET_DIR
 export CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR
 cd "$1"
-cargo build --quiet --release --locked --bin frit --message-format json-render-diagnostics \
-	>"$CARGO_TARGET_DIR/messages.json"
+# Named, or Cargo would look for one in the folders around a checkout that has none.
+cargo build --quiet --release --locked --bin frit --manifest-path "$(pwd)/Cargo.toml" \
+	--message-format json-render-diagnostics >"$CARGO_TARGET_DIR/messages.json"
 binary=$(sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' "$CARGO_TARGET_DIR/messages.json")
 [ -x "$binary" ]
 printf '%s\n' "$binary"

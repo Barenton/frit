@@ -6,6 +6,15 @@
 set -eu
 start=$(pwd)
 cd "$(dirname "$0")/../.."
+work=$(pwd)/target/wide-studio
+studio=bench/wide/studio
+generated=$studio/generated
+# First, so that a build that fails leaves none that could be taken for it.
+rm -rf "$generated"
+
+# As in bench/commit.sh.
+unset $(git rev-parse --local-env-vars)
+export GIT_NO_REPLACE_OBJECTS=1
 base=${1:-main}
 # In full: a branch can have the name of a short one.
 revision=$(git rev-parse --verify "$base^{commit}")
@@ -15,16 +24,12 @@ case $place in
 *) place="$start/$place" ;;
 esac
 
-work=$(pwd)/target/wide-studio
-studio=bench/wide/studio
-generated=$studio/generated
-
 # Frit at the baseline revision, built from a copy of that tree.
 rm -rf "$work/base-src"
 mkdir -p "$work/base-src"
-git archive "$revision" | tar -x -C "$work/base-src"
+git archive -o "$work/base.tar" "$revision"
+tar -x -f "$work/base.tar" -C "$work/base-src"
 
-rm -rf "$generated"
 for build in base head; do
 	mkdir -p "$generated/$build"
 	cp bench/wide/network/wide.frit "$generated/$build/wide.frit"
@@ -43,7 +48,8 @@ for build in base head; do
 done
 
 changes=""
-if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+state=$(sh bench/commit.sh)
+if [ "${state#* }" = true ]; then
 	changes=" with uncommitted changes"
 fi
 cat >"$generated/Builds.luau" <<LUAU

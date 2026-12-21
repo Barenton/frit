@@ -53,12 +53,11 @@ done
 pinned() {
 	sed -n "s/^$1 = \".*@\(.*\)\"$/\1/p" ../rokit.toml
 }
-# Outside a Git checkout, such as a source archive, the commit is unknown.
-commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)
-if [ "$commit" = unknown ] || [ -n "${FRIT:-}" ] || [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+state=$(sh commit.sh)
+commit=${state% *}
+changed=${state#* }
+if [ -n "${FRIT:-}" ]; then
 	changed=true
-else
-	changed=false
 fi
 cat > generated/Build.luau <<EOF
 --!strict

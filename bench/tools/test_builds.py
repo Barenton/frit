@@ -15,7 +15,8 @@ import unittest
 
 BENCH = pathlib.Path(__file__).resolve().parents[1]
 COPIED = [
-    "compiler.sh", "generate.sh", "schemas/frit.frit", "schemas/frit.lock", "wide/studio.sh",
+    "commit.sh", "compiler.sh", "generate.sh", "schemas/frit.frit", "schemas/frit.lock",
+    "wide/studio.sh",
     "wide/network/wide.frit",
 ]
 IGNORED = "/target\n/tools\n/bench/generated\n/bench/wide/studio/generated\n"
@@ -145,20 +146,68 @@ class Builds(unittest.TestCase):
                 self.assertEqual(self.mark("generated/frit"), "third")
                 self.assertEqual(self.mark("generated/frit-batched"), "third")
 
+    def fails(self, *command, **environment):
+        failed = subprocess.run(
+            command, cwd=self.root, capture_output=True,
+            env={**self.environment, **environment},
+        )
+        self.assertNotEqual(failed.returncode, 0)
+
     def test_a_build_that_fails_leaves_none_to_measure(self):
-        self.build()
         given = self.root.parent / "given"
         given.write_text("#!/bin/sh\n[ $# = 1 ] && echo frit 1 && exit\nexit 42\n")
         given.chmod(0o755)
-        (self.root / "src/main.rs").write_text("not Rust")
+        source = self.root / "src/main.rs"
         for environment in ({"FRIT": str(given)}, {"FRIT": "true"}, {}):
             with self.subTest(**environment):
-                failed = subprocess.run(
-                    ("sh", "bench/generate.sh"), cwd=self.root, capture_output=True,
-                    env={**self.environment, **environment},
-                )
-                self.assertNotEqual(failed.returncode, 0)
+                self.build()
+                if not environment:
+                    source.write_text("not Rust")
+                self.fails("sh", "bench/generate.sh", **environment)
                 self.assertFalse((self.root / "bench/generated/Build.luau").exists())
+
+    def test_a_wide_build_that_fails_leaves_none_to_measure(self):
+        place = str(self.root.parent / "wide.rbxl")
+        attributes = self.root / ".git/info/attributes"
+        # A revision there is not, one without its Cargo.toml and one that does not compile.
+        broken = self.commit("broken\\")
+        for revision, left_out in (("absent", ""), (self.commits["first"], "Cargo.toml"),
+                                   (broken, "")):
+            with self.subTest(revision, left_out=left_out):
+                self.run_in("git", "checkout", "-q", self.commits["third"])
+                attributes.write_text("")
+                self.run_in("sh", "bench/wide/studio.sh", self.commits["first"], place)
+                if left_out:
+                    attributes.write_text(f"{left_out} export-ignore\n")
+                self.fails("sh", "bench/wide/studio.sh", revision, place)
+                self.assertFalse((self.root / "bench/wide/studio/generated/Builds.luau").exists())
+
+    def test_the_commit_is_that_of_the_files_that_are_compiled(self):
+        other = self.root.parent / "other"
+        self.run_in("git", "worktree", "add", "-q", str(other), self.commits["first"])
+        build = self.build(GIT_DIR=str(other / ".git"), GIT_WORK_TREE=str(other))
+        self.assertEqual((build["Commit"], build["Changed"], build["Frit"]),
+                         (self.commits["third"], "false", "third"))
+        # Another commit put in the place of the first one is not it.
+        self.run_in("git", "replace", self.commits["first"], self.commits["second"])
+        place = str(self.root.parent / "wide.rbxl")
+        self.run_in("sh", "bench/wide/studio.sh", self.commits["first"], place)
+        self.assertEqual(self.mark("wide/studio/generated/base"), "first")
+        # Files that Git was told to say nothing about may be another commit's too.
+        for hiding in ("assume-unchanged", "skip-worktree"):
+            with self.subTest(hiding):
+                self.run_in("git", "update-index", f"--{hiding}", "src/main.rs")
+                self.assertEqual(self.build()["Changed"], "true")
+                self.run_in("git", "update-index", f"--no-{hiding}", "src/main.rs")
+        self.assertEqual(self.build()["Changed"], "false")
+
+    def test_without_a_checkout_the_commit_is_unknown(self):
+        (self.root / ".git").rename(self.root.parent / "elsewhere.git")
+        build = self.build()
+        self.assertEqual((build["Commit"], build["Changed"]), ("unknown", "true"))
+        # Not that of a repository the files happen to be in either.
+        (self.root.parent / "elsewhere.git").rename(self.root.parent / ".git")
+        self.assertEqual(self.build()["Commit"], "unknown")
 
     def test_a_compiler_that_may_be_of_another_commit_is_recorded_as_changed(self):
         self.build()
