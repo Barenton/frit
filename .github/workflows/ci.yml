@@ -86,12 +86,8 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: python3 bench/tools/test_package.py
-      - run: python3 bench/tools/test_idle.py
-      - run: python3 bench/tools/test_host.py
-      - run: python3 bench/tools/test_receive.py
-      - run: python3 bench/tools/test_summarize.py
-      - run: python3 bench/tools/test_builds.py
+      # Each in turn, so that a new one is run without being named here.
+      - run: for test in bench/tools/test_*.py; do echo "$test"; python3 "$test"; done
 
   rust:
     needs: gate

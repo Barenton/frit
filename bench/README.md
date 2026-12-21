@@ -194,6 +194,8 @@ rojo build bench/default.project.json -o frit-bench.rbxl
 ```
 
 `generate.sh` builds Frit from this repository, so it needs a Rust toolchain.
+It compiles it again each time, in a directory of its own, and replaces
+`bench/generated`: a kept or shared one can hold the compiler of another commit.
 
 Open the place in Studio. A session is started from the command bar or a
 plugin:
@@ -308,15 +310,19 @@ where they name it, and none where a host check beside a report found the
 machine busy or could not be made. Both subjects need sessions at every client
 count either was measured at, of the `Short` or `Baseline` profile, with no
 repeat missing or left out, and every message has to arrive whole in at least
-one repeat of each, or its checksum was never compared.
+one repeat of each, or its checksum was never compared. It exits with 0 when
+every budget is met, 1 when one is exceeded, and 2 when there is no verdict,
+which includes a budget whose sessions overlap at any client count, even when
+another budget is exceeded.
 
-A report is never changed, whatever is wrong with it. A run with a measurement
-that is missing, negative, infinite or not a number is kept in it to find out
-why, and is marked as not to be evaluated: `receive.py` says so when it
-arrives, `summarize.py` lists it as left out and gives no verdict, and
-`package.py` lists it under `Invalid` in the manifest. It exits
-with 0 when every budget it judged is met, 1 when one is exceeded, and 2 when
-there is no verdict, which includes a budget whose sessions overlap.
+A report is never changed, whatever is wrong with it. One with measurements
+that are missing, negative, infinite, not a number or at odds with each other
+is kept to find out why, and marked as not to be evaluated: `receive.py` says
+so when it arrives, `summarize.py` lists what it leaves out and gives no
+verdict, and `package.py` lists it under `Invalid` in the manifest. The rules
+are in `tools/evidence.py`. When the harness changes what it writes, change
+them with it: the tests compare the profiles and the mixed workload's messages
+with the harness's own.
 
 ```sh
 python3 bench/tools/summarize.py reports/short-1-*.json
