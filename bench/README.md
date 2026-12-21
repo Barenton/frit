@@ -287,7 +287,8 @@ them.
 Played by hand or on a live server, the place reads the same settings from
 attributes on `Workspace` instead: `BenchSubject`, `BenchProfile`,
 `BenchClients`, `BenchOnly`, `BenchResultsUrl` and `BenchMachine`. Without
-`BenchSubject` it does nothing. On a live server, set `BenchResultsStore` to
+`BenchSubject` it does nothing. A session with more clients than it was asked
+for fails, since each one adds to the server's work. On a live server, set `BenchResultsStore` to
 the name of a data store and the report is written there, under a key the
 server prints.
 `BenchSubject` can then list several subjects separated by commas. Each new
@@ -301,14 +302,34 @@ It lists each session's build last, and warns when the reports come from more
 than one engine version. With `--budget SUBJECT` it checks that subject
 against the [budgets](results/2026-12-13/README.md#budgets) instead of
 printing tables. It gives a verdict only on reports of one committed build
-with Frit's limits raised, on one engine version, all from Studio or all from
-live servers, and from one machine where they name it, and none where a host
-check beside a report found the machine busy or could not be made. It exits
+with Frit's limits raised, with one engine version on the servers and one on
+the clients, all from Studio or all from live servers, and from one machine
+where they name it, and none where a host check beside a report found the
+machine busy or could not be made. Both subjects need sessions at every client
+count either was measured at, of the `Short` or `Baseline` profile, with no
+repeat missing or left out, and every message has to arrive whole in at least
+one repeat of each, or its checksum was never compared.
+
+A report is never changed, whatever is wrong with it. A run with a measurement
+that is missing, negative, infinite or not a number is kept in it to find out
+why, and is marked as not to be evaluated: `receive.py` says so when it
+arrives, `summarize.py` lists it as left out and gives no verdict, and
+`package.py` lists it under `Invalid` in the manifest. It exits
 with 0 when every budget it judged is met, 1 when one is exceeded, and 2 when
 there is no verdict, which includes a budget whose sessions overlap.
 
 ```sh
 python3 bench/tools/summarize.py reports/short-1-*.json
+```
+
+The tools' tests are beside them, `tests/session.luau` runs the server script
+with other numbers of clients than it was asked for, and `wide/test.sh` checks
+the rows of the wide-message benchmark. CI runs them all:
+
+```sh
+for test in bench/tools/test_*.py; do python3 "$test"; done
+lune run bench/tests/session.luau
+sh bench/wide/test.sh
 ```
 
 `tools/generation.py` times each compiler on the benchmark schema and counts
@@ -324,10 +345,11 @@ a test build, for messages of 1 to 16 `u16` arguments in each direction:
 sh bench/wide/run.sh 1000
 ```
 
-The argument is the number of packets a case, 300 by default. Each row is a
-packet of one reliable message, of 32 reliable messages or of 32 batched ones,
-and gives the median time of the step that delivers it, per message, and the
-bytes the most common step allocated. The time includes the test link's own
+The argument is the number of steps a case, 300 by default. Each row is a
+step that delivers one reliable message, 32 reliable messages or 32 batched
+ones, and gives how many packets that was, the median time of the step, per
+message, and the bytes the most common step allocated. Everything shares one
+packet except 32 batched messages of 16 arguments, which take two. The time includes the test link's own
 work, which is the same for every width. A step allocates 192 bytes however
 narrow its messages, which is the floor to compare against.
 
@@ -425,7 +447,9 @@ python3 bench/tools/package.py v0.3.0 "$(git rev-parse HEAD)" out reports/*.json
 ```
 
 It refuses a report that does not record its build, was built at another
-commit or had uncommitted changes. The archive, `frit-bench-v0.3.0.tar.gz`,
+commit, had uncommitted changes or holds no runs, as the probes' does. A build
+made with a `frit` binary given to `generate.sh` in `FRIT` counts as one with
+uncommitted changes. The archive, `frit-bench-v0.3.0.tar.gz`,
 holds the reports as the harness wrote them with their host checks, a
 `MANIFEST.json` with each one's checksum, subject, clients, build, engine,
 machine and host check, the tables `summarize.py` prints, and the budget

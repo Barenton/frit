@@ -89,6 +89,9 @@ jobs:
       - run: python3 bench/tools/test_package.py
       - run: python3 bench/tools/test_idle.py
       - run: python3 bench/tools/test_host.py
+      - run: python3 bench/tools/test_receive.py
+      - run: python3 bench/tools/test_summarize.py
+      - run: python3 bench/tools/test_builds.py
 
   rust:
     needs: gate
@@ -132,9 +135,11 @@ jobs:
       # too.
       - run: sh tests/typecheck.sh
       - run: sh tests/headless.sh
+      - run: lune run bench/tests/session.luau
+      - run: sh bench/wide/test.sh
       - run: cargo test --test shapes
-      - run: stylua --check runtime tests/fixtures tests/studio tests/headless bench/src bench/wide target/tmp/shapes
-      - run: selene runtime tests/fixtures tests/studio tests/headless bench/src bench/wide target/tmp/shapes
+      - run: stylua --check runtime tests/fixtures tests/studio tests/headless bench/src bench/tests bench/wide target/tmp/shapes
+      - run: selene runtime tests/fixtures tests/studio tests/headless bench/src bench/tests bench/wide target/tmp/shapes
 
   # The one check to require. It fails unless every job above passed or the gate found the
   # tree already verified.
