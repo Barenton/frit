@@ -204,6 +204,14 @@ class Budget(unittest.TestCase):
         for run in reports[1]["Runs"]:
             run["ClientSides"].reverse()
         self.refused(reports, "hold the same run")
+        # Two clients whose first times are the same once rounded change places.
+        reports = sessions(2)
+        for run in reports[0]["Runs"]:
+            for client, more, receive in zip(run["ClientSides"], (1e-9, 0), (4e-6, 5e-6)):
+                client.update(Send=times(9e-6 * (1 + more)), Receive=times(receive))
+        reports[1] = json.loads(json.dumps(reports[0]),
+                                parse_float=lambda text: float(f"{float(text):.7g}"))
+        self.refused(reports, "hold the same run")
         # Nor is a session of the other subject under this one's name, or a repeat of it.
         reports = sessions()
         reports[0] = dict(copy.deepcopy(reports[3]), Subject="Frit")

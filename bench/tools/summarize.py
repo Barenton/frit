@@ -298,17 +298,15 @@ def read_report(path):
 
 
 def times_taken(run):
-    """The times a run measured. No two runs take the same ones. Its clients are in no order."""
-
-    def of(side):
-        return tuple(
-            float(side[timed][field])
-            for timed in ("Send", "Receive")
-            for field in evidence.SUMMARY_FIELDS
-        )
-
-    return [time for times in (of(run["Server"]), *sorted(map(of, run["ClientSides"])))
-            for time in times]
+    """The times a run measured. No two runs take the same ones. Its clients are in no order, and
+    two of them can tie once rounded, so each field is sorted apart from the others."""
+    return [
+        time
+        for sides in ([run["Server"]], run["ClientSides"])
+        for timed in ("Send", "Receive")
+        for field in evidence.SUMMARY_FIELDS
+        for time in sorted(float(side[timed][field]) for side in sides)
+    ]
 
 
 def is_same_run(times, others):
