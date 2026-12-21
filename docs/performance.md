@@ -169,10 +169,11 @@ What is lost is that the decoder's signature no longer shows the types; they
 are in the encoder's. A module of wide messages is
 about 8% larger than before.
 
-`bench/wide/` measures it under Lune. Three runs of 1,000 packets a case
-each, in turn on one machine, median nanoseconds a message:
+`bench/wide/` measures it under Lune. Three runs of 1,000 steps a case each,
+in turn on one machine, median nanoseconds a message. A step delivers one
+packet, or two of batched messages of 16 arguments:
 
-| | Before | After | Allocated a packet |
+| | Before | After | Allocated a step |
 | --- | --- | --- | --- |
 | To the server, 32 reliable messages of 4 arguments | 283 | 256 | 5,312 B to 192 |
 | Of 16 arguments | 347 | 305 | 11,456 B to 192 |

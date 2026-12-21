@@ -3,10 +3,10 @@
 -- What receiving messages of 1 to 16 arguments costs each side, under Lune with the test
 -- build's link. `run.sh` builds the modules this requires and runs it.
 --
--- Each case fires a packet's worth of one event, flushes, and times the step that delivers
--- it: the link's own small cost, then decoding and dispatch to a listener that does nothing.
--- A row gives the median over the repeats, per message, and the bytes the most common step
--- allocated, per packet.
+-- Each case fires one event a number of times, flushes, and times the step that delivers it:
+-- the link's own small cost, then decoding and dispatch to a listener that does nothing. A row
+-- gives the packets a step delivered, the median time over the repeats, per message, and the
+-- bytes the most common step allocated.
 
 local Client = require("./net/client")
 local Memory = require("./net/Memory")
@@ -14,7 +14,8 @@ local Server = require("./net/server")
 local process = (require :: any)("@lune/process")
 
 local WIDTHS = { 1, 2, 3, 4, 6, 8, 12, 16 }
--- Packets of one message, then of 32, which the batched events share a packet for.
+-- Steps of one message, then of 32. They share a packet, except that 32 batched messages of 16
+-- arguments are more than an unreliable packet holds and take two.
 local CASES: { { Kind: string, Messages: number } } = {
 	{ Kind = "Reliable", Messages = 1 },
 	{ Kind = "Reliable", Messages = 32 },
@@ -72,13 +73,14 @@ local function flush(direction: string)
 	end
 end
 
--- Returns the median time per message in nanoseconds and the most common bytes a step
--- allocated.
+-- Returns the packets each step delivered, the median time per message in nanoseconds and the
+-- most common bytes a step allocated.
 local function measure(direction: string, kind: string, width: number, messages: number)
 	local event = events[`{direction}{kind}{width}`]
 	local times: { number } = {}
 	local counts: { [number]: number } = {}
 	local common, commonCount = 0, 0
+	local packets = 0
 	for round = 1, WARMUP + repeats do
 		for _ = 1, messages do
 			fire(direction, event, width)
@@ -86,12 +88,14 @@ local function measure(direction: string, kind: string, width: number, messages:
 		flush(direction)
 		local heap = collectgarbage("count")
 		local start = os.clock()
-		Memory.Step(1)
+		local delivered = Memory.Step(1)
 		local seconds = os.clock() - start
 		local bytes = math.round((collectgarbage("count") - heap) * 1024)
 		if round == WARMUP then
 			received = 0
+			packets = delivered
 		elseif round > WARMUP then
+			assert(delivered == packets, "the steps of a case delivered different packets")
 			table.insert(times, seconds)
 			counts[bytes] = (counts[bytes] or 0) + 1
 			if counts[bytes] > commonCount then
@@ -101,23 +105,24 @@ local function measure(direction: string, kind: string, width: number, messages:
 	end
 	assert(received == repeats * messages, `{direction}{kind}{width}: {received} delivered`)
 	table.sort(times)
-	return times[math.ceil(#times / 2)] / messages * 1e9, common
+	return packets, times[math.ceil(#times / 2)] / messages * 1e9, common
 end
 
-print(`{repeats} packets a case`)
-print("direction delivery messages width ns/message bytes/packet")
+print(`{repeats} steps a case`)
+print("direction delivery messages width packets ns/message bytes/step")
 for _, direction in { "Up", "Down" } do
 	for _, case in CASES do
 		local kind, messages = case.Kind, case.Messages
 		for _, width in WIDTHS do
-			local nanoseconds, bytes = measure(direction, kind, width, messages)
+			local packets, nanoseconds, bytes = measure(direction, kind, width, messages)
 			print(
 				string.format(
-					"%-4s %-8s %2d %2d %6.0f %6d",
+					"%-4s %-8s %2d %2d %d %6.0f %6d",
 					direction,
 					kind,
 					messages,
 					width,
+					packets,
 					nanoseconds,
 					bytes
 				)
