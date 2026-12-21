@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Tests that the benchmark builds use the compiler they say they do. Run with
+`python3 bench/tools/test_builds.py`. Needs git and a Rust toolchain.
+
+generate.sh and wide/studio.sh run in a repository of their own, whose compiler only writes
+which commit it is of. The other tools they call do nothing."""
+
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+BENCH = pathlib.Path(__file__).resolve().parents[1]
+COPIED = [
+    "generate.sh", "schemas/frit.frit", "schemas/frit.lock", "wide/studio.sh",
+    "wide/network/wide.frit",
+]
+IGNORED = "/target\n/tools\n/bench/generated\n/bench/wide/studio/generated\n"
+CARGO = '[package]\nname = "frit"\nversion = "0.0.0"\nedition = "2021"\n'
+COMPILER = """
+fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if arguments[0] == "--version" {
+        println!("frit MARK");
+        return;
+    }
+    let config = arguments.last().filter(|_| arguments.len() > 1);
+    let name = config.map_or("frit", |path| path.trim_end_matches(".toml"));
+    let server = format!("generated/{name}/server");
+    std::fs::create_dir_all(&server).unwrap();
+    std::fs::write(format!("{server}/Link.luau"), "-- 1\\n-- 2\\n-- 3\\n-- MARK\\n").unwrap();
+}
+"""
+# Older than anything that is built here, as a commit's files are when they are extracted.
+LONG_AGO = "2001-01-01T00:00:00Z"
+
+
+class Builds(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name) / "repository"
+        for name in COPIED:
+            path = self.root / "bench" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(BENCH / name, path)
+        (self.root / "bench/wide/studio").mkdir()
+        (self.root / "rokit.toml").write_text('zap = "a/zap@1.0.0"\n')
+        (self.root / "Cargo.toml").write_text(CARGO)
+        (self.root / ".gitignore").write_text(IGNORED)
+        tools = self.root / "tools"
+        tools.mkdir()
+        for name in ("zap", "blink", "blinkblox", "rojo"):
+            (tools / name).write_text("#!/bin/sh\n")
+            (tools / name).chmod(0o755)
+        self.environment = {
+            name: value for name, value in os.environ.items()
+            if not name.startswith(("GIT_", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET", "FRIT"))
+        }
+        self.environment.update({
+            "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test", "GIT_AUTHOR_DATE": LONG_AGO,
+            "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test",
+            "GIT_COMMITTER_DATE": LONG_AGO,
+        })
+        self.run_in("git", "init", "-q")
+        self.commits = {mark: self.commit(mark) for mark in ("first", "second", "third")}
+
+    def run_in(self, *command, **environment):
+        finished = subprocess.run(
+            command, cwd=self.root, env={**self.environment, **environment},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        return finished.stdout.strip()
+
+    def commit(self, mark):
+        (self.root / "src").mkdir(exist_ok=True)
+        (self.root / "src/main.rs").write_text(COMPILER.replace("MARK", mark))
+        self.run_in("cargo", "generate-lockfile", "--offline", "--quiet")
+        self.run_in("git", "add", "-A")
+        self.run_in("git", "commit", "-q", "-m", mark)
+        return self.run_in("git", "rev-parse", "HEAD")
+
+    def mark(self, build):
+        """The commit of the compiler that wrote a build's server."""
+        return (self.root / "bench" / build / "server/Link.luau").read_text().split()[-1]
+
+    def test_each_baseline_is_compiled_by_its_own_revision(self):
+        elsewhere = str(self.root.parent / "elsewhere")
+        for mark, environment in (
+            ("first", {}), ("second", {}), ("first", {"CARGO_TARGET_DIR": elsewhere}),
+        ):
+            with self.subTest(mark, **environment):
+                place = str(self.root.parent / "wide.rbxl")
+                self.run_in("sh", "bench/wide/studio.sh", self.commits[mark], place, **environment)
+                self.assertEqual(self.mark("wide/studio/generated/base"), mark)
+                self.assertEqual(self.mark("wide/studio/generated/head"), "third")
+                builds = (self.root / "bench/wide/studio/generated/Builds.luau").read_text()
+                self.assertRegex(builds, f'Base = "{self.commits[mark]} {self.commits[mark][:7]}')
+
+    def build(self, **environment):
+        """Runs generate.sh and returns what it says it built."""
+        self.run_in("sh", "bench/generate.sh", **environment)
+        written = (self.root / "bench/generated/Build.luau").read_text()
+        return dict(re.findall(r'^\t(\w+) = "?([^",]*)"?,$', written, re.MULTILINE))
+
+    def test_the_subjects_are_compiled_by_the_commit_they_record(self):
+        # A target directory shared with another checkout holds its compiler, not this one's.
+        shared = str(self.root.parent / "elsewhere")
+        other = self.root.parent / "other"
+        self.run_in("git", "worktree", "add", "-q", str(other), self.commits["first"])
+        self.run_in("cargo", "build", "--quiet", "--release", "--manifest-path",
+                    str(other / "Cargo.toml"), CARGO_TARGET_DIR=shared)
+        for environment in ({}, {"CARGO_TARGET_DIR": shared}):
+            with self.subTest(**environment):
+                build = self.build(**environment)
+                self.assertEqual(build["Commit"], self.commits["third"])
+                self.assertEqual(self.run_in("git", "status", "--porcelain"), "")
+                self.assertEqual((build["Changed"], build["Frit"]), ("false", "third"))
+                self.assertEqual(self.mark("generated/frit"), "third")
+                self.assertEqual(self.mark("generated/frit-batched"), "third")
+
+    def test_a_compiler_that_may_be_of_another_commit_is_recorded_as_changed(self):
+        self.build()
+        given = self.root.parent / "given"
+        shutil.copy(self.root / "target/release/frit", given)
+        self.assertEqual(self.build(FRIT=str(given))["Changed"], "true")
+        with open(self.root / "src/main.rs", "a", encoding="utf-8") as file:
+            file.write("// not committed\n")
+        self.assertEqual(self.build()["Changed"], "true")
+
+
+if __name__ == "__main__":
+    unittest.main()

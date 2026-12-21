@@ -19,6 +19,9 @@ if [ -z "$definitions" ]; then
 		https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.70.1/scripts/globalTypes.d.luau
 fi
 
+# Not another checkout's compiler, which a shared target directory can hold.
+CARGO_TARGET_DIR=$(pwd)/target
+export CARGO_TARGET_DIR
 cargo build --quiet
 frit=$(pwd)/target/debug/frit
 

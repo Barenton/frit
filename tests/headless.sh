@@ -4,6 +4,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# Not another checkout's compiler, which a shared target directory can hold.
+CARGO_TARGET_DIR=$(pwd)/target
+export CARGO_TARGET_DIR
 cargo build --quiet
 frit=$(pwd)/target/debug/frit
 
