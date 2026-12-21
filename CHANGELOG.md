@@ -10,7 +10,8 @@ Generated code:
 
 - When a player's messages used up their own byte allowance for a frame and the
   server's shared one at the same time, the next frame started with that player
-  again instead of the first one left out.
+  again instead of the first one left out. A player who joined could also take
+  the turn of the first in line when the last one left.
 
 Test builds:
 

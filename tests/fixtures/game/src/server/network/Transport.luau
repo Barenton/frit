@@ -258,6 +258,10 @@ local function leaveReady(session: Session)
 		if index < flushCursor then
 			flushCursor -= 1
 		end
+		-- Past the last recipient is the first one's turn, not that of whoever joins next.
+		if flushCursor > #readySessions then
+			flushCursor = 1
+		end
 	end
 	discardQueue(session)
 end
@@ -878,7 +882,7 @@ local function flush()
 		end
 	end
 	local count = #readySessions
-	local index = if flushCursor > count then 1 else flushCursor
+	local index = flushCursor
 	flushCursor = 1
 	for _ = 1, count do
 		local session = readySessions[index]
@@ -944,6 +948,7 @@ local function close()
 	table.clear(sessions)
 	sessionCount = 0
 	table.clear(readySessions)
+	flushCursor = 1
 	totalQueueBytes = 0
 	totalQueueMessages = 0
 	pendingSession = nil

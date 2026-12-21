@@ -434,14 +434,14 @@ print("pass: both allowances used up at once in every frame, and everyone gets a
 local exactCases: { { name: string, leave: (last: Recipient, after: Recipient) -> Recipient } } = {
 	{
 		name = "the last one served",
-		leave = function(served, next)
-			leave(served)
+		leave = function(lastServed, next)
+			leave(lastServed)
 			return next
 		end,
 	},
 	{
 		name = "the first one left out",
-		leave = function(_served, next)
+		leave = function(_lastServed, next)
 			local following = beside(next, 1)
 			leave(next)
 			return following
@@ -449,9 +449,9 @@ local exactCases: { { name: string, leave: (last: Recipient, after: Recipient) -
 	},
 	{
 		name = "both of them",
-		leave = function(served, next)
+		leave = function(lastServed, next)
 			local following = beside(next, 1)
-			leave(served)
+			leave(lastServed)
 			leave(next)
 			return following
 		end,
@@ -468,6 +468,40 @@ for _, case in exactCases do
 	after = nextWaiting(present(), table.find(present(), served[SERVED]) :: number)
 	print(`pass: {case.name} leaving after both allowances were used up at once`)
 end
+
+-- The last in line is left out, and between that frame's flush and the next it leaves and two
+-- others get ready. The turn goes round to the first in line, not to who took the place.
+line = replaceEveryone(SERVED + 1)
+for _, recipient in line do
+	queueExactly(recipient, 1)
+	queue(recipient)
+end
+local leaving = line[SERVED + 1]
+local tickId: number? = nil
+for id, message in Protocol.Messages do
+	if message.Name == "Wide.Tick" then
+		tickId = id
+	end
+end
+Server.Wide.Tick.On(function()
+	leave(leaving)
+end)
+local tick = buffer.create(FRAME_HEADER + 2)
+buffer.writeu16(tick, 0, tickId :: number)
+buffer.writeu16(tick, 2, 2)
+line[1].Joined.Send(tick)
+local newcomers = { join(), join() }
+check(frame(line[1]) == leaving, `{nameOf(leaving)} was not left out`)
+check(leaving.Left, `{nameOf(leaving)} did not leave`)
+for _, recipient in newcomers do
+	check(Server.IsReady(recipient.Player), `{nameOf(recipient)} is not ready`)
+	queueExactly(recipient, 1)
+end
+for index = 1, SERVED do
+	queueExactly(line[index], 1)
+end
+frame(line[1])
+print("pass: players who join do not take the turn that went round to the first")
 
 -- A small queue first leaves the last one served less of the shared allowance than its own, but
 -- its next message is more than either.
