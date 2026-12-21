@@ -8,16 +8,17 @@ release's SHA256SUMS. The archive holds one directory, frit-bench-VERSION, with:
 
 - reports/, every report as the harness wrote it, and the host check receive.py left beside
   it, if there is one
-- MANIFEST.json, each report's checksum, what it measured and the build it ran
+- MANIFEST.json, each report's checksum, what it measured and the build it ran, and under
+  Invalid the runs whose measurements summarize.py leaves out. The report is kept as it was
 - SUMMARY.md, the tables summarize.py prints for the reports
 - BUDGET.md, the budget verdict for each Frit subject against BlinkBlox, as
   `summarize.py --budget` prints it
 
 Every report has to record its build, and every build has to be COMMIT, the commit the
-release is tagged at (a prefix of seven or more characters will do), with nothing
-uncommitted. The verdict is recorded
-as it comes out: an archive can hold reports that give none, and MANIFEST.json says so. The
-same reports give the same archive, byte for byte.
+release is tagged at (a prefix of seven or more characters will do, and MANIFEST.json gives
+the whole of it), with nothing uncommitted. The verdict is recorded as it comes out: an archive
+can hold reports that give none, and MANIFEST.json says so. The same reports give the same
+archive, byte for byte.
 """
 
 import contextlib
@@ -56,6 +57,7 @@ def read_reports(paths, commit):
             raise Refused(f"two reports are named {name}: {seen[name]} and {path}")
         seen[name] = path
     reports = []
+    commits = set()
     for name in sorted(seen):
         with open(seen[name], "rb") as file:
             data = file.read()
@@ -66,11 +68,14 @@ def read_reports(paths, commit):
         origin = report.get("Provenance")
         if origin is None:
             raise Refused(f"{seen[name]} does not record its build")
+        if "Runs" not in report:
+            raise Refused(f"{seen[name]} holds no benchmark runs, only {report['Subject']}")
         built = origin["Build"]["Commit"]
         if not built.startswith(commit):
             raise Refused(f"{seen[name]} was built at {built[:12]}, not at {commit}")
         if origin["Build"]["Changed"]:
             raise Refused(f"{seen[name]} was built with uncommitted changes")
+        commits.add(built)
         try:
             with open(idle.host_path(seen[name]), "rb") as file:
                 host = file.read()
@@ -79,6 +84,8 @@ def read_reports(paths, commit):
         reports.append((name, data, report, host))
     if not reports:
         raise Refused("there are no reports")
+    if len(commits) > 1:
+        raise Refused(f"the reports were built at more than one commit starting with {commit}")
     return reports
 
 
@@ -88,8 +95,8 @@ def captured(function, *arguments):
     try:
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             returned = function(*arguments)
-    except SystemExit as stopped:
-        raise Refused(f"summarize.py refused the reports: {stopped.code}") from None
+    except summarize.Refused as problem:
+        raise Refused(f"summarize.py refused the reports: {problem}") from None
     return output.getvalue(), returned
 
 
@@ -124,7 +131,10 @@ def describe(name, data, report, host):
         "Studio": origin["Studio"],
         "Machine": origin.get("Machine"),
     }
-    # Left out when there is none, so the archive of reports from before host checks is the same.
+    # Left out when there are none, so the archive of the reports of a past release is the same.
+    invalid = summarize.invalid_runs(report)
+    if invalid:
+        entry["Invalid"] = invalid
     if host is not None:
         entry["Host"] = describe_host(name, host)
     return entry
@@ -170,7 +180,7 @@ def build_archive(version, commit, paths):
 
     manifest = {
         "Version": version,
-        "Commit": commit,
+        "Commit": reports[0][2]["Provenance"]["Build"]["Commit"],
         "Verdicts": verdicts,
         "Reports": [describe(*entry) for entry in reports],
     }

@@ -159,6 +159,11 @@ local function runAsync(settings: Runner.Settings): { [string]: any }
 	assert(joined, `only {#session.Members} of {settings.Clients} clients joined`)
 
 	task.wait(SETTLE_SECONDS)
+	-- The report is for this many clients, and each one adds to what the server does.
+	assert(
+		#session.Members == settings.Clients,
+		`{#session.Members} clients are in a session for {settings.Clients}`
+	)
 
 	local clientLoadSeconds: { number } = {}
 	for _, player in session.Members do
