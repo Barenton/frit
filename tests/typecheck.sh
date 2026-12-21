@@ -1,7 +1,9 @@
 #!/bin/sh
 # Type checks the fixtures' generated output, the Studio test project, the examples of the
-# guide and the recipes, and the headless project's test build under both of Luau's solvers. Needs rojo, luau-lsp and a Rust
-# toolchain. Set ROBLOX_DEFINITIONS to a Roblox definitions file to skip the download.
+# guide and the recipes, the headless project's test build and the wide-message benchmark
+# under both of Luau's solvers, and checks that both refuse a decoder whose values have the
+# wrong types. Needs rojo, luau-lsp and a Rust toolchain. Set ROBLOX_DEFINITIONS to a Roblox
+# definitions file to skip the download.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -140,8 +142,68 @@ cp -r tests/headless/. "$headless"
 	for solver in false true; do
 		echo "$headless, new solver: $solver"
 		luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
-			--no-strict-dm-types net run.luau wide.luau
+			--no-strict-dm-types net run.luau wide.luau dead.luau
 	done
+
+	# A decoder of more than three arguments has its values checked by passing them to its
+	# encoder in a branch that never runs. Each damaged copy makes the decoder produce one
+	# value of the wrong type, two lines changed, and both solvers must refuse it in that
+	# branch. Nothing else in the decoder reads the value, so nothing else can refuse it.
+	refuse() {
+		what=$1
+		damaged=net/shared/Messages/Damaged.luau
+		awk -v from1="$2" -v to1="$3" -v from2="$4" -v to2="$5" '
+			/^function Messages.DecodeLoadout\(/ { inside = 1 }
+			inside && $0 == from1 { $0 = to1; changed++ }
+			inside && $0 == from2 { $0 = to2; changed++ }
+			inside && /^end$/ { inside = 0 }
+			{ print }
+			END { if (changed != 2) exit 1 }
+		' net/shared/Messages/Wide.luau >"$damaged" || {
+			echo "$what: the decoder no longer has the lines to damage" >&2
+			exit 1
+		}
+		# The lines of the branch that calls the encoder.
+		lines=$(awk '
+			/^function Messages.DecodeLoadout\(/ { inside = 1 }
+			inside && /^\tif false then$/ { first = NR }
+			inside && first && !last && /^\tend$/ { last = NR }
+			inside && /^end$/ { inside = 0 }
+			END { print first, last }
+		' "$damaged")
+		for solver in false true; do
+			status=0
+			output=$(luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
+				--no-strict-dm-types "$damaged" 2>&1) || status=$?
+			if [ "$status" -eq 0 ] || ! echo "$output" | awk -v lines="$lines" '
+				BEGIN { split(lines, range, " ") }
+				match($0, /Damaged\.luau\([0-9]+,/) {
+					line = substr($0, RSTART + 13, RLENGTH - 14) + 0
+					if (line >= range[1] && line <= range[2] && /TypeError/) found = 1
+				}
+				END { exit !found }
+			'; then
+				echo "$what was not refused on the encoder call, new solver: $solver" >&2
+				echo "$output" >&2
+				exit 1
+			fi
+		done
+		rm "$damaged"
+		echo "refused: $what"
+	}
+	kind='\tlocal kind: WideTypes.Kind'
+	readKind='\tkind, offset = WideCodec.ReadKind(b, offset, limit)'
+	gear='\tlocal gear: WideTypes.Gear'
+	readGear='\tgear, offset = WideCodec.ReadGear(b, offset, limit)'
+	refuse "a number where an enum goes" \
+		"$kind" '\tlocal kind' \
+		"$readKind" '\tkind, offset = buffer.readu8(b, offset), offset + 1'
+	refuse "a struct that may be nil" \
+		"$gear" '\tlocal gear: WideTypes.Gear?' \
+		"$readGear" "\\tif limit > 0 then\\n\\t$readGear\\n\\tend"
+	refuse "a struct without one of its fields" \
+		"$gear" '\tlocal gear' \
+		"$readGear" '\tgear, offset = { id = buffer.readu16(b, offset) }, offset + 2'
 )
 
 # The wide-message benchmark runs on a test build too.

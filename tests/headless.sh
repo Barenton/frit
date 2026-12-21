@@ -17,6 +17,7 @@ cd "$work"
 lune run run.luau
 lune run allowance.luau
 lune run wide.luau
+lune run dead.luau
 lune run frames.luau 60 destroy
 lune run frames.luau 144 leave
 lune run frames.luau 240 server

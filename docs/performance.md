@@ -163,8 +163,10 @@ ends with a call to the message's encoder inside `if false then`. The
 compiler drops the branch, so it costs nothing at run time, and both type
 solvers still check the call: a wrong type, a value that may be nil where one
 is required or a table of the wrong shape is an error, as it was in the
-return annotation. What is lost is that the decoder's signature no longer
-shows the types; they are in the encoder's. A module of wide messages is
+return annotation. `tests/typecheck.sh` damages decoders that way and
+`tests/headless/dead.luau` compares bytecode with and without the branches.
+What is lost is that the decoder's signature no longer shows the types; they
+are in the encoder's. A module of wide messages is
 about 8% larger than before.
 
 `bench/wide/` measures it under Lune. Three runs of 1,000 packets a case

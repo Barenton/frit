@@ -88,7 +88,10 @@ side of the list's limits of 64 and 1,024 values, listeners that yield, fail,
 send or connect while a packet is delivered, and refused, rate-limited and
 unheard frames. Weak tables check that no packet's values stay held after it,
 and a packet of 16-argument messages must allocate no more than one of
-one-argument messages. All four run under
+one-argument messages. Those decoders end with a call to the message's encoder
+in a branch that never runs, for the type checker, and `headless/dead.luau`
+checks that the compiler drops it: every message module compiles to the same
+bytecode without those branches at `-O1` and `-O2`. All five run under
 [Lune](https://github.com/lune-org/lune), which `rokit.toml` pins:
 
 ```sh
@@ -96,7 +99,10 @@ sh tests/headless.sh
 ```
 
 `typecheck.sh` type checks the same test build. A pass says the generated
-modules agree with each other. It says nothing about the engine.
+modules agree with each other. It says nothing about the engine. It then
+damages copies of a wide decoder so that one value has the wrong type, may be
+nil or lacks a field, and both solvers must refuse each in the branch that
+calls the encoder.
 
 ## Studio tests
 
