@@ -4,6 +4,30 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
+## v0.3.0
+
+Faster receiving of messages with more than three arguments, and test builds
+that can bring in players without a client. Nothing a project wrote has to
+change: schemas, `frit.toml`, the generated API, message IDs, fingerprints and
+the wire format stay as they are. The generated modules change for every
+schema, so run `frit build` after upgrading.
+
+Generated code:
+
+- A message of more than three arguments is decoded into a list the transport
+  reuses, instead of a new table for each message, so receiving one takes less
+  time and leaves no table behind. Messages of up to three arguments are
+  decoded as before.
+
+Test builds:
+
+- `Memory.AddPlayer(receive)` brings in another player, which has no client:
+  the test sends its packets and is given what the server sends it. A test can
+  have the server handle many players.
+- `Memory.Step` and `Memory.Settle` throw when they are called from inside a
+  frame, such as from a listener. The packet being delivered was replaced by
+  the next one, so the rest of it was lost and the link then failed.
+
 ## v0.2.1
 
 Fixes to `v0.2.0`. The generated modules change for every schema, so run

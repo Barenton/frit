@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "compiler": "0.2.1",
+  "compiler": "0.3.0",
   "wire_version": 2,
   "fingerprint": "52916777c20e8e5dc6047042aecd161e",
   "entry": "network/main.frit",

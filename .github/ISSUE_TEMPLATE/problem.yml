@@ -13,7 +13,7 @@ body:
     attributes:
       label: Frit version
       description: What `frit --version` prints. Check that the problem is still there on the [latest release](https://github.com/Barenton/frit/releases/latest).
-      placeholder: frit 0.2.1
+      placeholder: frit 0.3.0
     validations:
       required: true
   - type: dropdown

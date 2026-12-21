@@ -14,7 +14,7 @@ not make decisions about your game's architecture.
 With [Rokit](https://github.com/rojo-rbx/rokit):
 
 ```sh
-rokit add Barenton/frit@0.2.1
+rokit add Barenton/frit@0.3.0
 ```
 
 Or download the archive for your system from the
@@ -110,7 +110,7 @@ The [performance notes](docs/performance.md) say where the time goes.
 
 ## Status
 
-`v0.2.1` is the latest release, and the [changelog](CHANGELOG.md) lists what
+`v0.3.0` is the latest release, and the [changelog](CHANGELOG.md) lists what
 each one changed. Frit is not at 1.0: the schema language and the wire format can
 still change between releases, and
 [versions and compatibility](docs/versioning.md) says how. The generated
