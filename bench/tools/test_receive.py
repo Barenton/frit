@@ -39,6 +39,8 @@ class Receive(unittest.TestCase):
         load["ServerLoadSeconds"] = nan
         count["Runs"][1]["Server"]["Packets"] = 10**400
         del unnamed["Messages"]
+        cut = test_summarize.session("Frit")
+        cut["Runs"][2]["Problems"] = ["the server did not finish the measured ticks"]
         sound = json.dumps(test_summarize.session("Frit"))
         twice = sound.replace('"Studio": true', '"Studio": false, "Studio": true')
         cases = {
@@ -47,6 +49,7 @@ class Receive(unittest.TestCase):
             "count": (json.dumps(count), "Mixed, repeat 2: invalid measurements: Server.Packets"),
             "unnamed": (json.dumps(unnamed), "Messages is missing"),
             "twice": (twice, "Studio is given twice"),
+            "unfinished": (json.dumps(cut), "the server did not finish the measured ticks"),
             "sound": (sound, None),
             "failed": ('{"Error": "no client joined"}', None),
             "wide": ('{"Kind": "Wide", "Rows": []}', None),

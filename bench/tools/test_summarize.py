@@ -13,6 +13,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence  # noqa: E402
@@ -42,6 +43,8 @@ def side(seconds):
 
 
 def latency(count):
+    if count == 0:
+        return dict.fromkeys(evidence.SUMMARY_FIELDS, 0)
     return {"Count": count, "Total": count * 0.004, "Mean": 0.004, "Median": 0.004,
             "P95": 0.005, "P99": 0.006, "Max": 0.01}
 
@@ -50,7 +53,7 @@ def add_up(run):
     """Has a run's totals say what its sides do."""
     server, clients = [run["Server"]], run["ClientSides"]
     run["Totals"] = {}
-    for name, (origin, _, _) in summarize.BUDGET_MESSAGES.items():
+    for name, (origin, _) in summarize.BUDGET_MESSAGES.items():
         senders, receivers = (server, clients) if origin == "Server" else (clients, server)
         run["Totals"][name] = {
             "Offered": sum(side["Offered"][name] for side in senders),
@@ -79,18 +82,21 @@ def session(subject, clients=1, seconds=10e-6, workload="Mixed"):
             "Ticks": 900, "Server": side(taken),
             "ClientSides": [side(taken) for _ in range(clients)], "Latency": {},
         }
-        for name, (origin, reliable, rate) in summarize.BUDGET_MESSAGES.items():
-            sent = rate * 15
+        for name, (origin, reliable) in summarize.BUDGET_MESSAGES.items():
+            rate = evidence.WORKLOADS.get(workload, {}).get(name, 0)
+            sent = rate * 15 + evidence.BURSTS.get(workload, {}).get(name, 0)
             for client in run["ClientSides"]:
                 sender, receiver = client, run["Server"]
                 if origin == "Server":
                     sender, receiver = receiver, sender
                 sender["Offered"][name] += sent
                 receiver["Delivered"][name] += sent
-                receiver["Digest"][name] += rate * 7
-            if reliable:
+                receiver["Digest"][name] += sent * 7
+            if reliable and sent and workload != "JoinLeave":
                 run["Latency"][name] = latency(sent * clients)
         run["LatencyAll"] = latency(sum(each["Count"] for each in run["Latency"].values()))
+        if workload == "JoinLeave":
+            run["Churn"] = dict.fromkeys(evidence.CHURN_FIELDS, 2)
         add_up(run)
         runs.append(run)
     return {
@@ -103,7 +109,7 @@ def session(subject, clients=1, seconds=10e-6, workload="Mixed"):
         },
         "Messages": {
             name: {"Name": name, "From": origin, "Reliable": reliable}
-            for name, (origin, reliable, _) in summarize.BUDGET_MESSAGES.items()
+            for name, (origin, reliable) in summarize.BUDGET_MESSAGES.items()
         },
         "ServerLoadSeconds": 0.003, "ClientLoadSeconds": [0.002] * clients, "Runs": runs,
     }
@@ -163,6 +169,14 @@ class Budget(unittest.TestCase):
                 copied["Runs"][0]["Server"]["Send"]["Note"] = "copy"
                 reports.append(copied)
         self.refused(reports, "hold the same run")
+        # In whichever order the harness wrote its clients.
+        reports = sessions(2)
+        for run in reports[0]["Runs"]:
+            run["ClientSides"][1].update(Send=times(9e-6))
+        reports[1] = copy.deepcopy(reports[0])
+        for run in reports[1]["Runs"]:
+            run["ClientSides"].reverse()
+        self.refused(reports, "hold the same run")
         # Nor is a session of the other subject under this one's name, or a repeat of it.
         reports = sessions()
         reports[0] = dict(copy.deepcopy(reports[3]), Subject="Frit")
@@ -200,7 +214,7 @@ class Budget(unittest.TestCase):
         for report in reports:
             del report["Messages"]["SmallCommand"]
         self.refused(reports, "the messages are not those of the Mixed workload")
-        self.assertIn("Totals.SmallCommand is of no declared message",
+        self.assertIn("Server.Offered.SmallCommand is of no declared message",
                       evidence.problems(reports[0])[0])
         for report in reports:
             report["Messages"] = {}
@@ -209,7 +223,7 @@ class Budget(unittest.TestCase):
     def test_a_message_never_delivered_whole_was_not_compared(self):
         sent = 1000 * 15
 
-        def deliver(run, count, digest=7000):
+        def deliver(run, count, digest=sent * 7):
             run["ClientSides"][0]["Delivered"]["Movement"] = count
             run["ClientSides"][0]["Digest"]["Movement"] = digest
             add_up(run)
@@ -225,7 +239,7 @@ class Budget(unittest.TestCase):
         self.assertEqual(self.judge(reports)[0], 0)
         for report in (reports[0], reports[3]):
             deliver(report["Runs"][1], sent)
-        deliver(reports[0]["Runs"][0], sent, 7001)
+        deliver(reports[0]["Runs"][0], sent, 1)
         self.refused(reports, "did not do the same work")
 
     def test_engine_versions(self):
@@ -268,6 +282,16 @@ class Budget(unittest.TestCase):
             for summary in (run["LatencyAll"], *run["Latency"].values()):
                 summary.update(Total=0, Mean=0)
 
+        def of_another_message(run):
+            run["Latency"]["Movement"] = run["Latency"].pop("SmallCommand")
+
+        def of_twice_the_time(run):
+            run["LatencyAll"].update(Total=run["LatencyAll"]["Total"] * 1.1,
+                                     Mean=run["LatencyAll"]["Mean"] * 1.1)
+
+        def sent_by_the_server(run):
+            run["Server"]["Offered"]["Input"] = 900
+
         def fewer_whole(run):
             change_message(run, "Input", Delivered=899.5)
 
@@ -279,14 +303,24 @@ class Budget(unittest.TestCase):
                     Send=dict.fromkeys(evidence.SUMMARY_FIELDS, 0)),
             "Server.Receive is not in order":
                 lambda run: run["Server"]["Receive"].update(P99=1),
-            "Server.Send.Total is less than its times add up to":
+            "Server.Send.Total is not what its times can add up to":
                 lambda run: run["Server"]["Send"].update(Max=1),
-            "LatencyAll.Total is less than its times add up to": without_total,
+            "Server.Receive.Total is not what its times can add up to":
+                lambda run: run["Server"]["Receive"].update(P99=0.0005, Max=0.0005),
+            "LatencyAll.Total is not what its times can add up to": without_total,
+            "Latency.SmallCommand is of 0 messages, not 150": of_another_message,
+            "a side measured for less than the time":
+                lambda run: run["Server"].update(MeasureSeconds=0.001),
+            "Offered.Input is of the side that does not have it": sent_by_the_server,
+            "Server.Delivered.Chat is of no declared message":
+                lambda run: run["Server"]["Delivered"].update(Chat=1),
+            "a side of Frit got no packets": lambda run: run["Server"].update(
+                Packets=0, BufferBytes=0, MaxPacketBytes=0),
             "Server.HandlerOrder is garbage":
                 lambda run: run["Server"].update(HandlerOrder="garbage"),
             "3600 ticks were measured, not 900": lambda run: run.update(Ticks=3600),
-            "the latency of Frit is not that of every reliable message": without_latency,
-            "LatencyAll is not that of its messages": lambda run: run.update(Latency={}),
+            "Latency.SmallCommand is of 0 messages, not": without_latency,
+            "LatencyAll is not that of its messages": of_twice_the_time,
             "Server.Delivered.Input is 899.5": fewer_whole,
             "Totals.SmallCommand.Delivered is not that of its sides":
                 lambda run: run["Server"]["Delivered"].update(SmallCommand=0),
@@ -301,6 +335,14 @@ class Budget(unittest.TestCase):
                     report["Provenance"]["Studio"] = False
                 change(reports[0]["Runs"][1])
                 self.refused(reports, why)
+
+    def test_clients_that_got_different_messages_did_not_do_the_same_work(self):
+        reports = sessions(2)
+        first, second = reports[0]["Runs"][0]["ClientSides"]
+        for field in ("Delivered", "Digest"):
+            second[field]["Inventory"] += first[field]["Inventory"]
+            first[field]["Inventory"] = 0
+        self.refused(reports, "the clients of Frit did not get as many Inventory")
 
     def test_a_session_of_a_shorter_profile_is_not_one_of_a_longer(self):
         reports = sessions()
@@ -328,7 +370,12 @@ class Budget(unittest.TestCase):
         self.refused(sessions() + [extra], "it holds no runs")
         skipping = session("Frit")
         skipping["Runs"] = [{"Workload": "Mixed", "Skipped": "oops"}]
-        self.refused(sessions() + [skipping], "a session of Frit skipped it")
+        self.refused(sessions() + [skipping], "Mixed is not a workload that can be skipped")
+        relabelled = session("Frit")
+        relabelled["Only"] = "Idle"
+        for run in relabelled["Runs"]:
+            run["Workload"] = "Idle"
+        self.refused(sessions() + [relabelled], "150 SmallCommand were offered in all, not 0")
 
     def test_a_session_of_every_workload(self):
         def every(subject):
@@ -336,14 +383,30 @@ class Budget(unittest.TestCase):
             del report["Only"]
             report["Runs"] = []
             for name in evidence.WORKLOADS:
-                if name == "JoinLeave":
-                    report["Runs"].append({"Workload": name, "Skipped": "needs two clients"})
-                else:
-                    report["Runs"] += session(subject, workload=name)["Runs"]
+                report["Runs"] += session(subject, workload=name)["Runs"]
             return report
 
         reports = [every(subject) for subject in ("Frit", "BlinkBlox") for _ in range(3)]
-        self.assertEqual(self.judge(reports)[0], 0)
+        self.assertEqual(self.judge(reports), (0, mock.ANY))
+        for report in reports:
+            kept = [run for run in report["Runs"] if run["Workload"] != "JoinLeave"]
+            report["Runs"] = kept + [{"Workload": "JoinLeave", "Skipped": "needs two clients"}]
+        self.assertEqual(self.judge(reports), (0, mock.ANY))
+        reports[0]["Runs"][-1] = session("Frit", workload="JoinLeave")["Runs"][0]
+        self.refused(reports, "it does not hold 3 repeats of JoinLeave")
+
+    def test_clients_that_come_and_go_excuse_only_what_they_change(self):
+        for change, why in (
+            (lambda run: run.pop("Ticks"), "None ticks were measured, not 900"),
+            (lambda run: run.update(Clients=0), "it ran without clients"),
+            (lambda run: run["Server"].update(Send=times(0) | {"Count": 1}), "time every tick"),
+            (lambda run: run["Churn"].pop("Left"), "Churn.Left is missing"),
+            (lambda run: run.pop("Churn"), "Churn.ClientsAtEnd is missing"),
+        ):
+            with self.subTest(why):
+                report = session("Frit", 2, workload="JoinLeave")
+                change(report["Runs"][0])
+                self.refused(sessions() + [report], why)
 
     def test_what_is_wrong_with_any_report_counts(self):
         beside = session("Zap")
@@ -381,12 +444,14 @@ class Budget(unittest.TestCase):
 
     def test_a_host_check_that_cannot_be_read_was_not_made(self):
         idle_host = ('{"Idle": true, "Problems": [], "EditorCores": 0.4, "OtherCores": 0.08, '
+                     '"Seconds": 10, '
                      '"TestProcesses": []}')
         for kept in ("null", "[]", "{", '{"Idle": 0, "Problems": ["busy"]}', '{"Problems": []}',
                      '{"Idle": true, "Problems": ["busy"]}', '{"Idle": true}',
                      idle_host.replace('"Idle": true', '"Idle": false, "Idle": true'),
                      idle_host.replace("[]}", '[{"Task": "StartServer"}]}'),
-                     idle_host.replace("0.08", "10")):
+                     idle_host.replace("0.08", "10"),
+                     idle_host.replace('"Seconds": 10', '"Seconds": 0')):
             with self.subTest(kept):
                 paths = self.paths(sessions())
                 pathlib.Path(paths[0]).with_suffix(".host.json").write_text(kept)
@@ -435,6 +500,8 @@ class Budget(unittest.TestCase):
         nan = {"m": None, "t": "numeric", "v": "nan"}
         base = sessions()
 
+        churned = session("Frit", 2, workload="JoinLeave")
+
         def members(value, path=()):
             inner = (value.items() if isinstance(value, dict)
                      else enumerate(value) if isinstance(value, list) else ())
@@ -468,6 +535,16 @@ class Budget(unittest.TestCase):
                     self.assertEqual((status, "Verdict:" in text), (2, False), (path, junk, text))
                     tried += 1
         self.assertGreater(tried, 500)
+        self.assertEqual(evidence.problems(churned), [])
+        for path in members(churned):
+            for junk in (None, "x", -1, True, [], {}, nan, 10**400):
+                damaged = copy.deepcopy(churned)
+                holder = damaged
+                for key in path[:-1]:
+                    holder = holder[key]
+                holder[path[-1]] = junk
+                # receive.py and package.py have to be able to mark whatever they are given.
+                self.assertIsInstance(evidence.problems(damaged), list, (path, junk))
 
     def test_the_way_studio_writes_a_number_json_has_not(self):
         reports = sessions()
@@ -488,7 +565,8 @@ class Budget(unittest.TestCase):
             "ran with 2 clients, not 1": lambda run: run.update(Clients=2),
             "Totals.Movement.Delivered is not that of its sides":
                 lambda run: run["ClientSides"].clear(),
-            "a side measured for no time": lambda run: run["Server"].update(MeasureSeconds=0),
+            "a side measured for less than the time its ticks take":
+                lambda run: run["Server"].update(MeasureSeconds=0),
             "1 clients did not report":
                 lambda run: run["Problems"].append("1 clients did not report"),
         }
@@ -525,7 +603,7 @@ class Budget(unittest.TestCase):
         self.refused(reports, "the Smoke profile is not one to judge by")
 
     def test_a_run_that_was_offered_something_else_is_not_judged(self):
-        for name, (_, _, rate) in summarize.BUDGET_MESSAGES.items():
+        for name, rate in evidence.WORKLOADS["Mixed"].items():
             for sent in (0, rate * 15 - 1):
                 reports = sessions()
                 for report in reports:
@@ -533,12 +611,10 @@ class Budget(unittest.TestCase):
                         change_message(run, name, Offered=sent, Delivered=sent)
                         # As many latencies as there are messages.
                         if name in run["Latency"]:
-                            run["Latency"][name] = latency(sent) if sent else times(0)
-                            if not sent:
-                                run["Latency"].pop(name)
+                            run["Latency"][name] = latency(sent)
                             run["LatencyAll"] = latency(
                                 sum(each["Count"] for each in run["Latency"].values()))
-                self.refused(reports, f"Frit was offered {sent} {name}, not {rate * 15}")
+                self.refused(reports, f"{sent} {name} were offered in all, not {rate * 15}")
 
     def test_the_numbers_are_the_harness_s(self):
         workloads = (SHARED / "Workloads.luau").read_text(encoding="utf-8")
@@ -546,18 +622,30 @@ class Budget(unittest.TestCase):
                               r"DrainSeconds = \d+, Repeats = (\d+) \}", workloads)
         found = {name: (int(seconds), int(repeats)) for name, seconds, repeats in profiles}
         self.assertEqual(found, evidence.PROFILES)
+        listed = workloads[workloads.index("local LIST"):workloads.index("local PROFILES")]
         mixed = workloads[workloads.index("local MIXED"):workloads.index("local LIST")]
-        rates = {name: int(rate) for name, rate in
-                 re.findall(r'Message = "(\w+)", PerSecond = (\d+)', mixed)}
-        entities, times_a_second = re.search(r"movement\((\d+), (\d+)\)", mixed).groups()
-        rates["Movement"] = int(entities) * int(times_a_second)
+        rates, bursts = {}, {}
+        for entry in re.split(r"^\t\{", listed, flags=re.MULTILINE)[1:]:
+            name = re.search(r'Name = "([^"]+)"', entry)[1]
+            # What is sent in the warmup only is not counted.
+            sent = re.sub(r"SeedStreams = \w+", "", entry)
+            sent = mixed if "Streams = MIXED" in sent else sent
+            rates[name] = {}
+            for entities, times_a_second in re.findall(r"movement\((\d+), (\d+)\)", sent):
+                rates[name]["Movement"] = int(entities) * int(times_a_second)
+            for message, rate, burst in re.findall(
+                r'Message = "(\w+)", PerSecond = (\d+)(?:, Burst = (\d+))?', sent
+            ):
+                if burst:
+                    bursts[name] = {message: int(burst)}
+                else:
+                    rates[name][message] = int(rate)
+        self.assertEqual(list(rates.items()), list(evidence.WORKLOADS.items()))
+        self.assertEqual(bursts, evidence.BURSTS)
         messages = re.findall(r'\{ Name = "(\w+)", From = "(\w+)", Reliable = (\w+) \}',
                               (SHARED / "Messages.luau").read_text(encoding="utf-8"))
-        self.assertEqual({name: (origin, reliable == "true", rates.pop(name))
+        self.assertEqual({name: (origin, reliable == "true")
                           for name, origin, reliable in messages}, summarize.BUDGET_MESSAGES)
-        self.assertEqual(rates, {})
-        listed = re.findall(r'^\t(?:\{ |\t)Name = "([^"]+)"', workloads, re.MULTILINE)
-        self.assertEqual(tuple(listed), evidence.WORKLOADS)
 
     def test_the_fields_are_the_harness_s(self):
         runner = (SHARED.parent / "server/Runner.luau").read_text(encoding="utf-8")
@@ -601,8 +689,6 @@ class Budget(unittest.TestCase):
         churned = copy.deepcopy(session("Frit", 1, workload="JoinLeave"))
         churned["Runs"][1]["Clients"] = 7
         churned["Runs"][2]["ClientSides"][0]["MeasureSeconds"] = 0
-        for run in churned["Runs"]:
-            run["Churn"] = dict.fromkeys(evidence.CHURN_FIELDS, 2)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             summarize.main(self.paths(reports + [churned]))

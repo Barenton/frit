@@ -49,8 +49,9 @@ at any client count, there is no verdict, whatever the others say. The exit stat
 every budget judged, 1 over a budget, and 2 with no verdict, which includes reports that cannot
 be read.
 
-This finds sessions that went wrong and reports that were mixed up. It cannot tell a report that
-was made up from one that was measured.
+How another subject did in the comparison, such as messages it lost, does not count against this
+one. This finds sessions that went wrong and reports that were mixed up. It cannot tell a report
+that was made up from one that was measured.
 """
 
 import collections
@@ -78,15 +79,15 @@ BUDGET_WORKLOAD = "Mixed"
 BUDGET_SESSIONS = 3
 # The profiles that a verdict can come from. Smoke is for checking that the harness works.
 BUDGET_PROFILES = ("Short", "Baseline")
-# What the mixed workload sends, as in src/shared/Messages.luau and Workloads.luau: which side
-# sends each message, whether it is reliable, and how many a second go to or from each client.
+# The messages of the mixed workload, as in src/shared/Messages.luau: which side sends each and
+# whether it is reliable.
 BUDGET_MESSAGES = {
-    "SmallCommand": ("Client", True, 10),
-    "Movement": ("Server", False, 1000),
-    "Input": ("Client", False, 60),
-    "Inventory": ("Server", True, 1),
-    "ChatToServer": ("Client", True, 1),
-    "ChatToClient": ("Server", True, 1),
+    "SmallCommand": ("Client", True),
+    "Movement": ("Server", False),
+    "Input": ("Client", False),
+    "Inventory": ("Server", True),
+    "ChatToServer": ("Client", True),
+    "ChatToClient": ("Server", True),
 }
 # A ratio of two times is not exact in its last digits, and one on the limit is inside it.
 RATIO_ROUNDING = 1e-9
@@ -309,13 +310,16 @@ def read_report(path):
 
 
 def times_taken(run):
-    """The times a run measured. No two runs take the same ones."""
-    return tuple(
-        float(side[timed][field])
-        for side in sides(run)
-        for timed in ("Send", "Receive")
-        for field in evidence.SUMMARY_FIELDS
-    )
+    """The times a run measured. No two runs take the same ones. Its clients are in no order."""
+
+    def of(side):
+        return tuple(
+            float(side[timed][field])
+            for timed in ("Send", "Receive")
+            for field in evidence.SUMMARY_FIELDS
+        )
+
+    return of(run["Server"]), *sorted(map(of, run["ClientSides"]))
 
 
 def load(paths):
@@ -386,10 +390,7 @@ def load(paths):
             if evidence.is_skip(run):
                 skipped[name, subject] = run["Skipped"]
                 continue
-            problems = list(run["Problems"])
-            invalid = evidence.run_problems(run, report)
-            if invalid:
-                problems.append(f"invalid measurements: {evidence.shortened(invalid)}")
+            problems = evidence.reasons(run, report)
             if problems:
                 left_out[name, subject] += 1
                 for problem in problems:
@@ -688,25 +689,22 @@ def check_budget(subject, paths):
     return 2
 
 
-def work_problems(tool, group, profile, clients):
-    """How what a subject was given to send differs from the workload the budgets are for."""
-    seconds, _ = evidence.PROFILES[profile]
-    problems = []
+def delivery_problems(tool, group):
+    """What the runs of a subject leave open about whether its messages arrived."""
     runs = all_runs(group)
-    for name, (_, _, rate) in BUDGET_MESSAGES.items():
-        offered = rate * seconds * clients
-        given = {run["Totals"][name]["Offered"] for run in runs} - {offered}
-        if given:
-            problems.append(f"{tool} was offered {min(given)} {name}, not {offered}")
+    problems = [
         # Its checksum is only compared when all of it arrived.
-        elif all(run["Totals"][name]["Delivered"] != offered for run in runs):
-            problems.append(f"no repeat of {tool} delivered all of {name}")
-    reliable = [name for name, (_, is_reliable, _) in BUDGET_MESSAGES.items() if is_reliable]
-    if any(
-        run["LatencyAll"]["Count"] != sum(run["Totals"][name]["Delivered"] for name in reliable)
-        for run in runs
-    ):
-        problems.append(f"the latency of {tool} is not that of every reliable message")
+        f"no repeat of {tool} delivered all of {name}"
+        for name in BUDGET_MESSAGES
+        if all(run["Totals"][name]["Delivered"] != run["Totals"][name]["Offered"] for run in runs)
+    ]
+    for name, (origin, reliable) in BUDGET_MESSAGES.items():
+        if origin == "Server" and reliable and any(
+            len({client["Delivered"][name] for client in run["ClientSides"]}) > 1 for run in runs
+        ):
+            problems.append(f"the clients of {tool} did not get as many {name}")
+    if any(not side["Packets"] for run in runs for side in sides(run)):
+        problems.append(f"a side of {tool} got no packets")
     return problems
 
 
@@ -716,8 +714,7 @@ def judge_budget(subject, paths):
     reports = load(paths)
     if reports.profile is not None and reports.profile not in BUDGET_PROFILES:
         raise Refused(f"the {reports.profile} profile is not one to judge by")
-    declared = {name: (origin, reliable) for name, (origin, reliable, _) in BUDGET_MESSAGES.items()}
-    if reports.messages and declared != {
+    if reports.messages and BUDGET_MESSAGES != {
         name: (message["From"], message["Reliable"]) for name, message in reports.messages.items()
     }:
         raise Refused(f"the messages are not those of the {BUDGET_WORKLOAD} workload")
@@ -761,9 +758,7 @@ def judge_budget(subject, paths):
                 count = reports.left_out[BUDGET_WORKLOAD, name]
                 problems.append(f"{count} {'run' if count == 1 else 'runs'} of {tool} left out")
             else:
-                problems += work_problems(tool, group, reports.profile, int(clients.split()[0]))
-            if (BUDGET_WORKLOAD, name) in reports.skipped:
-                problems.append(f"a session of {tool} skipped it")
+                problems += delivery_problems(tool, group)
             if not all(has_brackets(run, all) for run in all_runs(group)):
                 problems.append(f"the receive time of {tool} is not measured")
             if (BUDGET_WORKLOAD, name) in unequal:

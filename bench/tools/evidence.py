@@ -18,12 +18,34 @@ PROFILES = {"Smoke": (3, 1), "Short": (15, 3), "Baseline": (60, 5)}
 # A client that leaves takes its counters with it, so these workloads' totals do not close, and
 # one that joins at the end has measured nothing yet.
 CHURN_WORKLOADS = {"JoinLeave"}
-# Every workload a session runs unless it is asked for some of them, in src/shared/Workloads.luau.
-WORKLOADS = (
-    "SmallCommand/1", "SmallCommand/10", "SmallCommand/60", "Movement/50x20", "Movement/50x60",
-    "Movement/200x20", "Movement/200x60", "Input/60", "Inventory/16", "Inventory/128", "Chat/1",
-    "Mixed", "Burst/500", "Idle", "Malformed/Random", "Malformed/Truncated", "JoinLeave",
-)
+MALFORMED_WORKLOADS = {"Malformed/Random", "Malformed/Truncated"}
+_MIXED = {
+    "SmallCommand": 10, "Movement": 50 * 20, "Input": 60, "Inventory": 1, "ChatToServer": 1,
+    "ChatToClient": 1,
+}
+# Every workload a session runs unless it is asked for some of them, in order, and how many of
+# each message a second go to or from each client, as in src/shared/Workloads.luau.
+WORKLOADS = {
+    "SmallCommand/1": {"SmallCommand": 1},
+    "SmallCommand/10": {"SmallCommand": 10},
+    "SmallCommand/60": {"SmallCommand": 60},
+    "Movement/50x20": {"Movement": 50 * 20},
+    "Movement/50x60": {"Movement": 50 * 60},
+    "Movement/200x20": {"Movement": 200 * 20},
+    "Movement/200x60": {"Movement": 200 * 60},
+    "Input/60": {"Input": 60},
+    "Inventory/16": {"Inventory": 1},
+    "Inventory/128": {"Inventory": 1},
+    "Chat/1": {"ChatToServer": 1, "ChatToClient": 1},
+    "Mixed": _MIXED,
+    "Burst/500": {},
+    "Idle": {},
+    "Malformed/Random": {},
+    "Malformed/Truncated": {},
+    "JoinLeave": _MIXED,
+}
+# Sent once in a run instead, by each client.
+BURSTS = {"Burst/500": {"SmallCommand": 500}}
 TOOLS = ("Frit", "Zap", "Blink", "BlinkBlox")
 
 COMMIT = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
@@ -42,6 +64,8 @@ CHURN_FIELDS = (
 )
 # How far a total may be from its count times its mean, which is what rounding leaves.
 ROUNDING = 1e-6
+# A tick never comes early, but the clocks of the first and the last can be a little off.
+SHORTEST = 0.95
 LISTED = 3
 
 
@@ -101,6 +125,10 @@ def part(value, name):
     return value.get(name) if isinstance(value, dict) else None
 
 
+def members(value):
+    return value if isinstance(value, dict) else {}
+
+
 def count_problem(value):
     problem = number_problem(value)
     return problem or (None if is_whole(value) else f"is {shown(value)}")
@@ -122,14 +150,19 @@ def summary_problems(summary, path):
     count, total, mean, median, p95, p99, most = (summary[field] for field in SUMMARY_FIELDS)
     if not is_whole(count):
         return [f"{path}.Count is {shown(count)}"]
-    most_total = total * (1 + ROUNDING)
     if not math.isclose(total, mean * count, rel_tol=ROUNDING):
         problems.append(f"{path}.Total is not its count times its mean")
     if not median <= p95 <= p99 <= most or mean > most * (1 + ROUNDING):
         problems.append(f"{path} is not in order")
-    # Half the times are at least the median, and one is the longest.
-    elif most > most_total or median * (count - count // 2) > most_total:
-        problems.append(f"{path}.Total is less than its times add up to")
+    elif count:
+        # The harness takes the time at each rank, so as many are at least and at most as long.
+        ranks = [max(1, math.ceil(share * count)) for share in (0.5, 0.95, 0.99)]
+        steps = [b - a for a, b in zip([0, *ranks], [*ranks, count])]
+        times = (0, median, p95, p99, most)
+        least = sum(time * step for time, step in zip(times, steps)) + most
+        longest = sum(time * step for time, step in zip(times[1:], steps))
+        if not least * (1 - ROUNDING) <= total <= longest * (1 + ROUNDING):
+            problems.append(f"{path}.Total is not what its times can add up to")
     return problems
 
 
@@ -137,6 +170,10 @@ def side_problems(side, path, messages):
     problems = number_problems(side, SIDE_FIELDS, path)
     problems += number_problems(side, SIDE_COUNTS, path, count_problem)
     for field in TOTAL_FIELDS:
+        problems += [
+            f"{path}.{field}.{name} is of no declared message"
+            for name in members(part(side, field)) if name not in messages
+        ]
         problems += number_problems(part(side, field), messages, f"{path}.{field}", count_problem)
     order = part(side, "HandlerOrder")
     if order not in HANDLER_ORDERS:
@@ -161,10 +198,31 @@ def total_problems(run, messages):
         for field, counted in zip(TOTAL_FIELDS, (senders, receivers, receivers)):
             if run["Totals"][name][field] != sum(side[field][name] for side in counted):
                 problems.append(f"Totals.{name}.{field} is not that of its sides")
+            others = clients if counted is server else server
+            if any(side[field][name] for side in others):
+                problems.append(f"{field}.{name} is of the side that does not have it")
     return problems
 
 
-def latency_problems(run, messages):
+def work_problems(run, messages, seconds):
+    """Where the messages a run was given to send are not those of its workload."""
+    burst = BURSTS.get(run["Workload"], {})
+    problems = []
+    for name, message in messages.items():
+        each = WORKLOADS[run["Workload"]].get(name, 0) * seconds + burst.get(name, 0)
+        if message["From"] == "Client":
+            wrong = any(client["Offered"][name] != each for client in run["ClientSides"])
+        else:
+            wrong = run["Server"]["Offered"][name] != each * run["Clients"]
+        if wrong:
+            offered = run["Totals"][name]["Offered"]
+            problems.append(
+                f"{offered} {name} were offered in all, not {each} for each client"
+            )
+    return problems
+
+
+def latency_problems(run, messages, churning):
     """What is wrong with the latency of each message, or how it differs from that of all."""
     by_message = run.get("Latency")
     # HttpService writes an empty table as a list.
@@ -181,10 +239,20 @@ def latency_problems(run, messages):
         return problems
     everything = run["LatencyAll"]
     summaries = by_message.values()
+    total = sum(summary["Total"] for summary in summaries)
     if everything["Count"] != sum(summary["Count"] for summary in summaries) or (
         everything["Max"] != max((summary["Max"] for summary in summaries), default=0)
+        or not math.isclose(everything["Total"], total, rel_tol=ROUNDING)
     ):
         problems.append("LatencyAll is not that of its messages")
+    # Only reliable messages are timed, and none while clients come and go or when what
+    # arrives was not sent as a message.
+    timed = not churning and run["Workload"] not in MALFORMED_WORKLOADS
+    for name, message in messages.items():
+        count = by_message[name]["Count"] if name in by_message else 0
+        arrived = run["Totals"][name]["Delivered"] if timed and message["Reliable"] else 0
+        if count != arrived:
+            problems.append(f"Latency.{name} is of {count} messages, not {arrived}")
     return problems
 
 
@@ -205,34 +273,36 @@ def run_problems(run, report):
         problems += number_problems(
             part(totals, name), TOTAL_FIELDS, f"Totals.{name}", count_problem
         )
-    if isinstance(totals, dict):
-        problems += [
-            f"Totals.{name} is of no declared message"
-            for name in totals if name not in messages
-        ]
+    problems += [
+        f"Totals.{name} is of no declared message"
+        for name in members(totals) if name not in messages
+    ]
     if churning:
         problems += number_problems(run.get("Churn"), CHURN_FIELDS, "Churn", count_problem)
     elif "Churn" in run:
         problems.append("Churn is of another workload")
     if problems:
         return problems
-    problems = total_problems(run, messages) + latency_problems(run, messages)
+    problems = total_problems(run, messages) + latency_problems(run, messages, churning)
+    seconds = PROFILES[report["Profile"]][0]
+    ticks = seconds * TICKS_PER_SECOND
+    if run.get("Ticks") != ticks:
+        problems.append(f"{shown(run.get('Ticks'))} ticks were measured, not {ticks}")
+    # Clients that come and go measure some of the ticks.
+    sides = [server] if churning else [server, *clients]
+    if any(side[timed]["Count"] != ticks for side in sides for timed in ("Send", "Receive")):
+        problems.append("a side did not time every tick")
+    if any(side["MeasureSeconds"] < seconds * SHORTEST for side in sides):
+        problems.append("a side measured for less than the time its ticks take")
+    if run["Clients"] < 1:
+        problems.append("it ran without clients")
     if churning:
         return problems
     if run["Clients"] != report["Clients"]:
         problems.append(f"ran with {run['Clients']} clients, not {report['Clients']}")
-
-    sides = [server, *clients]
-    ticks = PROFILES[report["Profile"]][0] * TICKS_PER_SECOND
-    if run.get("Ticks") != ticks:
-        problems.append(f"{shown(run.get('Ticks'))} ticks were measured, not {ticks}")
-    if any(side[timed]["Count"] != ticks for side in sides for timed in ("Send", "Receive")):
-        problems.append("a side did not time every tick")
-    if any(side["MeasureSeconds"] == 0 for side in sides):
-        problems.append("a side measured for no time")
     if len(clients) != report["Clients"]:
         problems.append(f"{len(clients)} of {report['Clients']} clients reported")
-    return problems
+    return problems or work_problems(run, messages, seconds)
 
 
 def origin_problems(origin, clients):
@@ -299,6 +369,8 @@ def session_problems(report):
     repeats = PROFILES[report["Profile"]][1]
     found = {}
     for run in report["Runs"]:
+        if is_skip(run) and run["Workload"] not in CHURN_WORKLOADS | MALFORMED_WORKLOADS:
+            return [f"{shown(run['Workload'])} is not a workload that can be skipped"]
         found.setdefault(run["Workload"], []).append(None if is_skip(run) else run["Repeat"])
     problems = [f"it holds {name}, which it was not asked for" for name in found
                 if name not in asked]
@@ -365,13 +437,20 @@ def shortened(problems):
     return "; ".join(problems[:LISTED] + [f"{len(problems) - LISTED} more like it"])
 
 
+def reasons(run, report):
+    """Why a run cannot be evaluated: what the harness said of it and what is wrong with it."""
+    found = run_problems(run, report)
+    return run["Problems"] + ([f"invalid measurements: {shortened(found)}"] if found else [])
+
+
 def problems(report):
     """What cannot be evaluated in a report, a line each. Those of a run name the run."""
     outline = outline_problems(report)
     if outline:
         return [shortened(outline)]
     return [
-        f"{run['Workload']}, repeat {run['Repeat']}: invalid measurements: {shortened(found)}"
+        f"{run['Workload']}, repeat {run['Repeat']}: {reason}"
         for run in report["Runs"]
-        if not is_skip(run) and (found := run_problems(run, report))
+        if not is_skip(run)
+        for reason in reasons(run, report)
     ]

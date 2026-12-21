@@ -213,6 +213,8 @@ def parse_record(data):
         raise ValueError("its problems are not those of what it says of the host")
     if kept["Idle"] and not (
         kept.get("TestProcesses") == []
+        and evidence.number_problem(kept.get("Seconds")) is None
+        and kept["Seconds"] > 0
         and is_below(kept.get("EditorCores"), EDITOR_CORES)
         and is_below(kept.get("OtherCores"), OTHER_CORES)
     ):
