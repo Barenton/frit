@@ -426,11 +426,25 @@ class Budget(unittest.TestCase):
             pooled = summary_of([time for group in groups for time in group])
             self.assertTrue(evidence.is_pooled(pooled, map(summary_of, groups)), groups)
 
+    def test_times_too_close_to_divide_by_can_be_compared(self):
+        close = summary_of([0] * 100 + [5e-324] + [0.004] * 49)
+        others = summary_of([0.004] * 45)
+        pooled = summary_of([0] * 100 + [5e-324] + [0.004] * 94)
+        for field in ("Median", "P95", "P99"):
+            for time in (0, 5e-324, 0.004):
+                evidence.is_pooled(pooled | {field: time}, [close, others])
+        self.assertTrue(evidence.is_pooled(pooled, [close, others]))
+
     def test_a_subject_has_the_handlers_it_is_known_to_have(self):
         raw = session("Raw")
         self.assertEqual(self.judge(sessions() + [raw])[0], 0)
         raw["Subject"] = "Zap"
         self.refused(sessions() + [raw], "HandlerOrder is not that of Zap")
+        for change in ({"Receive": times(1e-6)},
+                       {"Packets": 1, "BufferBytes": 1, "MaxPacketBytes": 1}):
+            report = session("Raw")
+            report["Runs"][0]["Server"].update(change)
+            self.refused(sessions() + [report], "Raw has no handler to count or time packets")
         zap = session("Zap")
         zap["Subject"] = "Raw"
         self.refused(sessions() + [zap], "HandlerOrder is not that of Raw")

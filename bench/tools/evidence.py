@@ -172,11 +172,11 @@ def counts_around(summary, time):
             shorter += count
         elif low < time:
             # Each that is not shorter adds as much to the least they can come to.
-            shorter += count - min(count, math.floor(over / (time - low)))
+            shorter += count - math.floor(min(count, over / (time - low)))
         if high <= time:
             at_most += count
         elif low <= time:
-            at_most += min(count, math.floor(under / (high - time)))
+            at_most += math.floor(min(count, under / (high - time)))
     return shorter, at_most
 
 
