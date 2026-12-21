@@ -6,7 +6,8 @@ Usage: package.py VERSION COMMIT OUTPUT_DIR REPORT.json [REPORT.json ...]
 Writes OUTPUT_DIR/frit-bench-VERSION.tar.gz and prints the line for it to add to the
 release's SHA256SUMS. The archive holds one directory, frit-bench-VERSION, with:
 
-- reports/, every report as the harness wrote it
+- reports/, every report as the harness wrote it, and the host check receive.py left beside
+  it, if there is one
 - MANIFEST.json, each report's checksum, what it measured and the build it ran
 - SUMMARY.md, the tables summarize.py prints for the reports
 - BUDGET.md, the budget verdict for each Frit subject against BlinkBlox, as
@@ -30,6 +31,7 @@ import tarfile
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import idle  # noqa: E402
 import summarize  # noqa: E402
 
 FRIT_SUBJECTS = ["Frit", "FritBatched"]
@@ -42,11 +44,13 @@ class Refused(Exception):
 
 
 def read_reports(paths, commit):
-    """Reads each report and checks its build. Returns (name, bytes, report) in name order."""
+    """Reads each report and checks its build. Returns (name, bytes, report, host bytes) in name
+    order, with None for a report that has no host check beside it."""
     if len(commit) < MINIMUM_PREFIX:
         raise Refused(f"the commit has to be at least {MINIMUM_PREFIX} characters: {commit}")
     seen = {}
-    for path in paths:
+    # A host check goes with its report, so a pattern that matches both can be given.
+    for path in [path for path in paths if not path.endswith(idle.HOST_SUFFIX)]:
         name = os.path.basename(path)
         if name in seen:
             raise Refused(f"two reports are named {name}: {seen[name]} and {path}")
@@ -67,7 +71,12 @@ def read_reports(paths, commit):
             raise Refused(f"{seen[name]} was built at {built[:12]}, not at {commit}")
         if origin["Build"]["Changed"]:
             raise Refused(f"{seen[name]} was built with uncommitted changes")
-        reports.append((name, data, report))
+        try:
+            with open(idle.host_path(seen[name]), "rb") as file:
+                host = file.read()
+        except FileNotFoundError:
+            host = None
+        reports.append((name, data, report, host))
     if not reports:
         raise Refused("there are no reports")
     return reports
@@ -84,9 +93,25 @@ def captured(function, *arguments):
     return output.getvalue(), returned
 
 
-def describe(name, data, report):
-    origin = report["Provenance"]
+def describe_host(name, host):
+    """The manifest's entry for a report's host check."""
+    if host is None:
+        return None
+    try:
+        checked = json.loads(host)
+    except json.JSONDecodeError as problem:
+        raise Refused(f"the host check of {name} is not JSON: {problem}") from None
     return {
+        "File": idle.host_path(f"reports/{name}"),
+        "Sha256": hashlib.sha256(host).hexdigest(),
+        "Idle": checked["Idle"],
+        "Problems": checked["Problems"],
+    }
+
+
+def describe(name, data, report, host):
+    origin = report["Provenance"]
+    entry = {
         "File": f"reports/{name}",
         "Sha256": hashlib.sha256(data).hexdigest(),
         "Subject": report["Subject"],
@@ -99,14 +124,24 @@ def describe(name, data, report):
         "Studio": origin["Studio"],
         "Machine": origin.get("Machine"),
     }
+    # Left out when there is none, so the archive of reports from before host checks is the same.
+    if host is not None:
+        entry["Host"] = describe_host(name, host)
+    return entry
 
 
 def build_archive(version, commit, paths):
     """Returns the archive's name and bytes."""
     reports = read_reports(paths, commit)
     stem = f"frit-bench-{version}"
-    files = [(f"reports/{name}", data) for name, data, _ in reports]
-    subjects = {report["Subject"] for _, _, report in reports}
+    files = [(f"reports/{name}", data) for name, data, _, _ in reports]
+    report_paths = [path for path, _ in files]
+    files += [
+        (idle.host_path(f"reports/{name}"), host)
+        for name, _, _, host in reports
+        if host is not None
+    ]
+    subjects = {report["Subject"] for _, _, report, _ in reports}
     verdicts = {}
     budget_text = []
 
@@ -117,7 +152,6 @@ def build_archive(version, commit, paths):
         for path, data in files:
             with open(os.path.join(staging, path), "wb") as file:
                 file.write(data)
-        report_paths = [path for path, _ in files]
         working = os.getcwd()
         os.chdir(staging)
         try:
@@ -138,7 +172,7 @@ def build_archive(version, commit, paths):
         "Version": version,
         "Commit": commit,
         "Verdicts": verdicts,
-        "Reports": [describe(name, data, report) for name, data, report in reports],
+        "Reports": [describe(*entry) for entry in reports],
     }
     files += [
         ("MANIFEST.json", (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()),

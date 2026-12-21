@@ -18,6 +18,7 @@ PowerShell the same way, which is untested.
 """
 
 import json
+import os
 import platform
 import re
 import subprocess
@@ -29,6 +30,8 @@ EDITOR_CORES = 1.0
 OTHER_CORES = 0.5
 DEFAULT_SECONDS = 10
 WAIT_STEP_SECONDS = 2
+# Where receive.py leaves the check made after a session, beside its report.
+HOST_SUFFIX = ".host.json"
 
 # One snapshot of every process: its processor time so far and, for Studio, what it was
 # started to do. The command line holds local paths, so only the test task and the place's
@@ -157,6 +160,41 @@ def check(seconds=DEFAULT_SECONDS, wait=0, take=snapshot, sleep=time.sleep):
     first = take()
     sleep(seconds)
     return assess(first, take())
+
+
+def record(result):
+    """The part of a check kept beside a report, which may be published: no process names,
+    ids or paths."""
+    return {
+        "Idle": result["Idle"],
+        "Problems": result["Problems"],
+        "Seconds": result["Seconds"],
+        "EditorCores": result["EditorCores"],
+        "OtherCores": result["OtherCores"],
+        "TestProcesses": [
+            {key: process[key] for key in ("Task", "Place", "Created")}
+            for process in result["TestProcesses"]
+        ],
+    }
+
+
+def unchecked_record():
+    """What is kept when the check could not be made. Why goes to the console only, since
+    PowerShell's errors can name local paths."""
+    return {"Idle": None, "Problems": ["the host could not be checked"]}
+
+
+def host_path(report_path):
+    return os.path.splitext(report_path)[0] + HOST_SUFFIX
+
+
+def read_record(report_path):
+    """The check kept beside a report, or None when there is none."""
+    try:
+        with open(host_path(report_path), encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return None
 
 
 def describe(result):

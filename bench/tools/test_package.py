@@ -101,10 +101,12 @@ class Package(unittest.TestCase):
         self.assertEqual(entry["Build"]["Commit"], COMMIT)
         described = (entry["Subject"], entry["Clients"], entry["Machine"])
         self.assertEqual(described, ("FritBatched", 1, "test"))
-        self.assertEqual(files[stem + "SUMMARY.md"], b"reports/a.json\nreports/b.json\nreports/c.json\n")
+        names = ["reports/a.json", "reports/b.json", "reports/c.json"]
+        summary = "".join(f"{name}\n" for name in names).encode()
+        self.assertEqual(files[stem + "SUMMARY.md"], summary)
         self.assertIn(b"## Frit\n\nbudget for Frit from 3", files[stem + "BUDGET.md"])
         self.assertIn(b"## FritBatched\n\nbudget for FritBatched", files[stem + "BUDGET.md"])
-        self.assertEqual(self.given[0], ("tables", ["reports/a.json", "reports/b.json", "reports/c.json"]))
+        self.assertEqual(self.given[0], ("tables", names))
 
     def test_the_same_reports_give_the_same_bytes(self):
         reports = {"a.json": report("BlinkBlox"), "b.json": report("Frit")}
@@ -159,6 +161,24 @@ class Package(unittest.TestCase):
         with mock.patch.object(package.summarize, "main", refusing):
             with self.assertRaisesRegex(package.Refused, "more than one profile"):
                 package.build_archive("v1", COMMIT, [self.write("a.json", report("Frit"))])
+
+    def test_packages_the_host_check_beside_a_report(self):
+        host = {"Idle": False, "Problems": ["1 Studio test processes are running"]}
+        paths = [self.write("a.json", report("BlinkBlox")), self.write("b.json", report("Frit"))]
+        checked = self.write("b.host.json", host)
+        # Given among the reports, as a pattern for both would give it, it is not one.
+        _, data = package.build_archive("v1", COMMIT, paths + [checked])
+        files = self.members(data)
+        with open(checked, "rb") as file:
+            self.assertEqual(files["frit-bench-v1/reports/b.host.json"], file.read())
+        self.assertNotIn("frit-bench-v1/reports/a.host.json", files)
+        entries = json.loads(files["frit-bench-v1/MANIFEST.json"])["Reports"]
+        self.assertNotIn("Host", entries[0])
+        self.assertEqual(entries[1]["Host"]["File"], "reports/b.host.json")
+        self.assertEqual(entries[1]["Host"]["Idle"], False)
+        self.assertEqual(entries[1]["Host"]["Problems"], host["Problems"])
+        # summarize.py is given the reports alone, with their checks beside them.
+        self.assertEqual(self.given[0], ("tables", ["reports/a.json", "reports/b.json"]))
 
 
 if __name__ == "__main__":

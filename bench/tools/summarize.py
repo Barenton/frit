@@ -33,14 +33,19 @@ Studio it is shown and not judged.
 
 A verdict needs reports of one build, committed and with Frit's limits raised, from servers on
 one engine version, all in Studio or all on live servers, and on one machine where they name
-it. Otherwise, or when a budget is inconclusive, there is no verdict. The exit status is 0
-inside every budget judged, 1 over a budget, and 2 with no verdict.
+it. A report with a host check beside it (receive.py --check-host) also needs the check to
+have found the machine idle. Otherwise, or when a budget is inconclusive, there is no verdict.
+The exit status is 0 inside every budget judged, 1 over a budget, and 2 with no verdict.
 """
 
 import collections
 import json
+import os
 import statistics
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import idle  # noqa: E402
 
 MICROSECONDS = 1e6
 MILLISECONDS = 1e3
@@ -219,7 +224,7 @@ COMPARED = [
 ]
 
 
-def describe_build(path, report):
+def describe_build(path, report, host=None):
     """One line on what a report measured and where."""
     count = report["Clients"]
     head = f"{path}: {report['Subject']}, {count} {'client' if count == 1 else 'clients'}"
@@ -239,6 +244,8 @@ def describe_build(path, report):
     parts.append("in Studio" if origin["Studio"] else "on a live server")
     if origin.get("Machine"):
         parts.append(f"on {origin['Machine']}")
+    if host is not None:
+        parts.append("host idle after it" if host["Idle"] else "host not idle after it")
     return ", ".join(parts)
 
 
@@ -251,7 +258,7 @@ def engine_versions(report):
 
 Reports = collections.namedtuple(
     "Reports",
-    "workloads subjects sessions skipped load_times reliable excluded builds origins",
+    "workloads subjects sessions skipped load_times reliable excluded builds origins hosts",
 )
 
 
@@ -269,10 +276,15 @@ def load(paths):
     profiles = set()
     builds = []
     engines = set()
-    # The subject and the provenance of each report, None where the report has none.
+    # The subject and the provenance of each report, None where the report has none, and the
+    # same for the host checks beside them.
     origins = []
+    hosts = []
 
     for path in paths:
+        # A host check is read with its report, so a pattern that matches both can be given.
+        if path.endswith(idle.HOST_SUFFIX):
+            continue
         with open(path, encoding="utf-8") as file:
             report = json.load(file)
         if "Error" in report:
@@ -282,9 +294,11 @@ def load(paths):
             continue
 
         profiles.add(report["Profile"])
-        builds.append(describe_build(path, report))
+        host = idle.read_record(path)
+        builds.append(describe_build(path, report, host))
         engines.add(engine_versions(report))
         origins.append((report["Subject"], report.get("Provenance")))
+        hosts.append((report["Subject"], host))
         for name, message in report["Messages"].items():
             reliable[name] = message["Reliable"]
 
@@ -322,7 +336,16 @@ def load(paths):
 
     subjects.sort(key=rank)
     return Reports(
-        workloads, subjects, sessions, skipped, load_times, reliable, excluded, builds, origins
+        workloads,
+        subjects,
+        sessions,
+        skipped,
+        load_times,
+        reliable,
+        excluded,
+        builds,
+        origins,
+        hosts,
     )
 
 
@@ -533,9 +556,15 @@ def budget_verdict(subject_medians, reference_medians, allowance):
     return "inconclusive: the sessions overlap", ratio
 
 
-def unauthoritative(origins):
-    """Why these reports cannot give a release verdict. Empty when they can."""
+def unauthoritative(origins, hosts=()):
+    """Why these reports cannot give a release verdict. Empty when they can. `hosts` holds the
+    host checks beside the reports, None where a report has none."""
     reasons = []
+    checked = [host for host in hosts if host is not None]
+    if any(host["Idle"] is False for host in checked):
+        reasons.append("a host check found the machine busy or a test process still running")
+    if any(host["Idle"] is None for host in checked):
+        reasons.append("a host check could not be made")
     if any(origin is None for origin in origins):
         return ["a report does not record its build"]
     builds = {json.dumps(origin["Build"], sort_keys=True) for origin in origins}
@@ -625,7 +654,8 @@ def check_budget(subject, paths):
         )
         return 2
 
-    reasons = unauthoritative(origins)
+    hosts = [host for name, host in reports.hosts if name in (subject, BUDGET_REFERENCE)]
+    reasons = unauthoritative(origins, hosts)
     if reasons:
         print("No release verdict: " + "; ".join(reasons) + ".")
         return 2

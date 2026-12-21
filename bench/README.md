@@ -241,6 +241,17 @@ half of one. It ends nothing: stop a leftover process yourself once you know
 which session it came from. It checks Studio on Windows and has been run
 from WSL. Run on Windows itself, it calls PowerShell the same way, untested.
 
+`receive.py --check-host` makes the same check after every report it keeps,
+once the session's processes have ended, and leaves the result beside the
+report as `NAME.host.json`: whether the machine was idle, the load, and the
+task, place and start time of any test process still running. Start the next
+session when it has printed the result, or the check sees that session's
+processes.
+
+```sh
+python3 bench/tools/receive.py --check-host reports
+```
+
 Sessions that are compared have to run in turn, and a script can start them
 one after another, from the command bar or from any tool that runs Luau in
 Studio's edit mode. The first argument is the number of clients again. This
@@ -291,9 +302,10 @@ than one engine version. With `--budget SUBJECT` it checks that subject
 against the [budgets](results/2026-12-13/README.md#budgets) instead of
 printing tables. It gives a verdict only on reports of one committed build
 with Frit's limits raised, on one engine version, all from Studio or all from
-live servers, and from one machine where they name it. It exits with 0 when
-every budget it judged is met, 1 when one is exceeded, and 2 when there is no
-verdict, which includes a budget whose sessions overlap.
+live servers, and from one machine where they name it, and none where a host
+check beside a report found the machine busy or could not be made. It exits
+with 0 when every budget it judged is met, 1 when one is exceeded, and 2 when
+there is no verdict, which includes a budget whose sessions overlap.
 
 ```sh
 python3 bench/tools/summarize.py reports/short-1-*.json
@@ -414,9 +426,10 @@ python3 bench/tools/package.py v0.3.0 "$(git rev-parse HEAD)" out reports/*.json
 
 It refuses a report that does not record its build, was built at another
 commit or had uncommitted changes. The archive, `frit-bench-v0.3.0.tar.gz`,
-holds the reports as the harness wrote them, a `MANIFEST.json` with each one's
-checksum, subject, clients, build, engine and machine, the tables
-`summarize.py` prints, and the budget verdict for each Frit subject. A set of
-reports that gives no verdict is packaged as it is, and the manifest says
-`none`. The same reports give the same archive, byte for byte. `package.py`
-prints the archive's line for `SHA256SUMS`.
+holds the reports as the harness wrote them with their host checks, a
+`MANIFEST.json` with each one's checksum, subject, clients, build, engine,
+machine and host check, the tables `summarize.py` prints, and the budget
+verdict for each Frit subject. A set of reports that gives no verdict is
+packaged as it is, and the manifest says `none`. The same reports give the
+same archive, byte for byte. `package.py` prints the archive's line for
+`SHA256SUMS`.
