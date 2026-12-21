@@ -23,3 +23,11 @@ lune run link.luau
 lune run frames.luau 60 destroy
 lune run frames.luau 144 leave
 lune run frames.luau 240 server
+
+# Last, because it needs a server with other allowances: a few messages, for a frame to run
+# out of often.
+transport=net/server-modules/Transport.luau
+sed -e 's/^local FRAME_BYTES_PER_RECIPIENT = .*/local FRAME_BYTES_PER_RECIPIENT = 212/' \
+	-e 's/^local FRAME_BYTES_TOTAL = .*/local FRAME_BYTES_TOTAL = 848/' "$transport" >small.luau
+mv small.luau "$transport"
+lune run fairness.luau 1 2 3 4 5 6 7 8
