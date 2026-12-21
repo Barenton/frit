@@ -4,6 +4,24 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
+## Unreleased
+
+Generated code:
+
+- When a player's messages used up their own byte allowance for a frame and the
+  server's shared one at the same time, the next frame started with that player
+  again instead of the first one left out.
+
+Test builds:
+
+- An error in the function given to `Memory.AddPlayer` no longer keeps the
+  other packets of the frame from arriving, and a frame refused inside another
+  is thrown once instead of by the next frame too.
+- A packet keeps the instances it was sent with when the test changes the list
+  afterwards.
+- A player who left is no longer held by the test build, and `Memory.Step` no
+  longer counts packets that reached nobody.
+
 ## v0.3.0
 
 Faster receiving of messages with more than three arguments, and test builds
