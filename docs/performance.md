@@ -109,7 +109,8 @@ same as before or less, never more.
 
 **Decoded values without a table for each frame.** Up to three arguments are
 kept in three lists indexed by frame. A message with more is decoded into one
-list the transport reuses for every packet.
+list the transport reuses for every packet. See
+[Wide messages](#wide-messages).
 
 **One thread for a packet's listeners.** The listeners of a packet are called
 one after another from one pooled thread. A listener that yields keeps the
@@ -145,6 +146,66 @@ server, which is now less than BlinkBlox sends, and did not change script
 time in either direction. A single message is the same bytes as before, and
 a receiver still checks a packet's structure from its headers.
 
+### Wide messages
+
+A message of more than three arguments used to be decoded into a table of its
+own through `table.pack`: 160 bytes for 4 arguments and 352 for 16, garbage
+as soon as its listeners had run. Its generated decoder now takes the
+transport's list and a position and writes the values there, and the
+transport passes them on with `table.unpack`. A listener that yields has its
+arguments already, so the next packet can reuse the list. After each packet
+the list is cleared up to the last value written, at once past 64 values, and
+replaced past 1,024 so that one large packet does not leave it that size.
+
+A decoder used to declare what it returned, which held the decoded values to
+the message's types. To keep that check, a decoder that writes into the list
+ends with a call to the message's encoder inside `if false then`. The
+compiler drops the branch, so it costs nothing at run time, and both type
+solvers still check the call: a wrong type, a value that may be nil where one
+is required or a table of the wrong shape is an error, as it was in the
+return annotation. What is lost is that the decoder's signature no longer
+shows the types; they are in the encoder's. A module of wide messages is
+about 8% larger than before.
+
+`bench/wide/` measures it under Lune. Three runs of 1,000 packets a case
+each, in turn on one machine, median nanoseconds a message:
+
+| | Before | After | Allocated a packet |
+| --- | --- | --- | --- |
+| To the server, 32 reliable messages of 4 arguments | 283 | 256 | 5,312 B to 192 |
+| Of 16 arguments | 347 | 305 | 11,456 B to 192 |
+| To a client, 32 reliable messages of 4 arguments | 244 | 217 | 5,312 B to 192 |
+| Of 16 arguments | 329 | 275 | 11,456 B to 192 |
+| To a client, 32 batched messages of 16 arguments | 343 | 301 | 11,520 B to 256 |
+| One reliable message of 8 arguments, to the server | 1,661 | 1,512 | 416 B to 192 |
+
+Messages of up to three arguments did not change on the server, whose runs
+overlap, and were 2 to 4% faster on a client. Under sustained traffic of
+8-argument messages the heap was collected 71 times in 3,000 packets instead
+of 163. In a loop run in Studio's VM that decoded 32 frames and passed their
+values to a listener, the same change took 96 ns a message against 126 at 4
+arguments, and 202 against 252 at 16.
+
+The first version kept the argument count in a local declared for the whole
+frame loop. That cost the server 8 ns a message of up to three arguments,
+3% of its time, though those messages never read it. Reading the count in the
+branch that uses it removed the cost.
+
+The mixed workload in Studio has no message of more than three arguments, so
+it shows what the change costs everything else. Three sessions of each in
+turn, median server time a packet in µs, with each session's median:
+
+| Clients | Before | After |
+| --- | --- | --- |
+| 4 | 8.19 (7.57 to 8.52) | 8.14 (7.60 to 8.23) |
+| 8 | 6.81 (6.70 to 7.05) | 7.18 (6.74 to 7.19) |
+
+Clients took the same time before and after, 15.9 µs a frame with 4 and
+19.5 to 19.6 with 8. With 8 clients the sessions overlap, as did three of
+the version that kept the count in a loop local (7.16 against 6.93), so a
+difference there is not established. Both leaned the same way, and more
+sessions would settle it.
+
 ## Tried and left out
 
 **`--!optimize 2` and `--!native` on every generated module.** The send path
@@ -175,6 +236,16 @@ how Luau stores a `Vector3`.
 **A table constructor in place of `table.pack` for decoded values.** 97 ns
 against 112. Keeping the values in lists indexed by frame, which needs no
 table at all, replaced both.
+
+**Storing a wide message's values from its decoder's returns.** A runtime
+helper that took the returns as arguments and stored them eight at a time
+needed no change to the generator, but took 318 ns a message at 16 arguments
+in Studio's VM, more than `table.pack`.
+
+**Casting decoded values to the message's types.** `values[base + 1] = a ::
+number` checks less than it seems: a cast is refused only between unrelated
+types, so an optional where a value is required, or the wrong table type,
+passes. The call to the encoder catches both.
 
 **Encoding reliable events in place.** A reliable frame goes to a queue that
 is drained by a byte allowance and can be refused as full, so the checks that
