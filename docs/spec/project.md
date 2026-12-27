@@ -265,7 +265,7 @@ key order and two-space indentation:
 ```json
 {
   "version": 1,
-  "compiler": "0.3.1",
+  "compiler": "0.3.2",
   "wire_version": 2,
   "fingerprint": "5f2c9a1e0b7d4c3a8e6f1d2b3c4a5e6f",
   "entry": "network/main.frit",
