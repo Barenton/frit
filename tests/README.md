@@ -79,7 +79,12 @@ that are closed or fail while they wait, and the player leaving.
 `headless/frames.luau` has a client send steadily for a minute at 60, 144 and
 240 frames a second. It checks that every reliable message arrives in order,
 that few are held back, that a full queue stops at its limit, and that nothing
-arrives once either side has gone. `headless/allowance.luau` queues more for
+arrives once either side has gone. `headless/pacing/` is a project of its own,
+built once for each of nine sets of budgets, some so low that they are always
+used up, and two without unreliable events. Its client sends unreliable streams far over every budget, bursts,
+flushes by hand and random traffic, over a network that holds reliable packets
+back and delivers them together, and every reliable message has to arrive in
+order. `headless/allowance.luau` queues more for
 forty players without clients than a frame's shared byte allowance can send,
 has players leave around the one the next frame has to start with, and checks
 who each frame serves, in what order, that everyone still gets their turn when messages use
@@ -104,7 +109,7 @@ checks that a listener cannot run a frame of its own while its packet has
 frames left, and `headless/link.luau` what the link does for players without
 clients: packets keep the instances they were sent with, an error in what
 receives one does not stop the others, and a player who left is let go. All
-eight run under [Lune](https://github.com/lune-org/lune), which
+nine run under [Lune](https://github.com/lune-org/lune), which
 `rokit.toml` pins:
 
 ```sh

@@ -110,6 +110,45 @@ local function transport(context: Harness.Context)
 	}, "what the server received, in the order it was sent")
 end
 
+-- Two events that the client sends at once in every frame, each packet its own, are several
+-- times the packet budget of this fixture. The reliable messages beside them still arrive.
+local function crowded(context: Harness.Context)
+	local paths: { string } = {}
+	local stops: { () -> () } = {}
+	local numbers: { number } = {}
+	for index = 1, 4 do
+		table.insert(paths, `Domains.Audio.Select{index}`)
+		local stop = (Network.Audio :: any)[`Select{index}`].On(function(_: Player, number: number)
+			table.insert(numbers, number)
+		end)
+		table.insert(stops, stop)
+	end
+	local aims = 0
+	for _, event in { Network.Audio.Aim0, Network.Audio.Aim1 } do
+		local stop = event.On(function()
+			aims += 1
+		end)
+		table.insert(stops, stop)
+	end
+
+	local streams = { "Domains.Audio.Aim0", "Domains.Audio.Aim1" }
+	local accepted, frames = context.Main("firePaced", paths, PACED, PACED_PER_SECOND, nil, streams)
+	Check.Equal(accepted, PACED, "messages accepted")
+	Harness.WaitFor("every message", function()
+		return #numbers >= PACED
+	end)
+	task.wait(0.5)
+	for _, stop in stops do
+		stop()
+	end
+	local expected: { number } = {}
+	for number = 1, PACED do
+		table.insert(expected, number)
+	end
+	Check.Same(numbers, expected, "the numbers that arrived")
+	print(`[FritTest] {PACED} messages beside {aims} of {2 * frames} unreliable ones`)
+end
+
 -- The client sends in more frames than the packet budget of this fixture allows packets,
 -- and then goes away while it holds messages back.
 local function pacing(context: Harness.Context)
@@ -167,6 +206,9 @@ return function(context: Harness.Context)
 	Harness.Case("twenty namespaces of 50 events load", modules)
 	Harness.Case("events of several namespaces cross both ways", function()
 		transport(context)
+	end)
+	Harness.Case("unreliable events leave the budget for reliable ones", function()
+		crowded(context)
 	end)
 	Harness.Case("a client over the packet budget holds messages back in order", function()
 		pacing(context)

@@ -8,6 +8,7 @@ use super::luau::{Code, Names, LINE_WIDTH, TAB_WIDTH};
 use super::messages::{reply_decoder, reply_encoder};
 use super::parts::{self, Slice};
 use super::{requires, HEADER};
+use crate::buckets::Buckets;
 use crate::config::Budgets;
 use crate::layout::{Extent, Layout, Limits};
 use crate::model::{Message, Returns, Schema, Side};
@@ -47,6 +48,7 @@ pub fn namespace_module(
     schema: &Schema,
     layout: &Layout,
     limits: &Limits,
+    buckets: &Buckets,
     ids: &[u32],
     slice: &Slice,
     side: Side,
@@ -114,6 +116,7 @@ pub fn namespace_module(
                 message,
                 extent: *extent,
                 limits,
+                buckets,
                 in_place: false,
                 uses: &mut uses,
                 id: *id,
@@ -136,6 +139,7 @@ pub fn namespace_module(
             message,
             extent: *extent,
             limits,
+            buckets,
             in_place: encodes_in_place(message, *extent, limits),
             uses: &mut uses,
             id: *id,
@@ -334,6 +338,7 @@ struct Event<'a, 'r> {
     message: &'a Message,
     extent: Extent,
     limits: &'r Limits,
+    buckets: &'r Buckets,
     in_place: bool,
     uses: &'r mut Uses,
     id: u32,
@@ -434,8 +439,8 @@ impl Event<'_, '_> {
         let extent = self.extent;
         let (frames, decode_cost) = match target {
             Target::Server => (
-                self.limits.frames_to_server,
-                self.limits.decode_cost_to_server,
+                self.buckets.batch_messages(self.limits),
+                self.buckets.batch_cost(self.limits),
             ),
             _ => (
                 self.limits.frames_to_client,
@@ -985,23 +990,13 @@ fn rate_type(code: &mut Code) {
     code.blank();
 }
 
-/// What the server takes from a player in a second, for the transport to read.
-fn budgets_table(code: &mut Code, budgets: &Budgets) {
-    code.table(
-        "local budgets = table.freeze({",
-        &[
-            format!("PacketsPerSecond = {}", budgets.packets_per_second),
-            format!("BytesPerSecond = {}", budgets.bytes_per_second),
-            format!("MessagesPerSecond = {}", budgets.messages_per_second),
-            format!("DecodeCostPerSecond = {}", budgets.decode_cost_per_second),
-            format!(
-                "InstanceDecodeCostPerSecond = {}",
-                budgets.instance_decode_cost_per_second
-            ),
-        ],
-        "})",
-    );
-    code.blank();
+/// What the server decodes in a second for all players together. The budgets of one player
+/// are in the protocol module, since the client paces itself by them.
+fn instance_budget(budgets: &Budgets) -> String {
+    format!(
+        "InstanceDecodeCostPerSecond = {}",
+        budgets.instance_decode_cost_per_second
+    )
 }
 
 /// The module that joins the parts of one side's routes.
@@ -1038,16 +1033,15 @@ fn routes_index(blocks: &[u32], side: Side, budgets: &Budgets) -> String {
     let mut entries = vec!["Decoders = decoders".to_owned()];
     if side == Side::Server {
         entries.push("Rates = rates".to_owned());
-        budgets_table(&mut code, budgets);
-        entries.push("Budgets = budgets".to_owned());
+        entries.push(instance_budget(budgets));
     }
     code.table("return table.freeze({", &entries, "})");
     format!("{HEADER}\n{}", code.finish())
 }
 
 /// The decoders of the messages one side receives, by message ID. The server's also holds
-/// its budgets and the rate each event is limited to, which is policy the client has no use
-/// for. With `part`, only the messages of that index part, and no budgets.
+/// the instance's budget and the rate each event is limited to, which is policy the client
+/// has no use for. With `part`, only the messages of that index part, and no budget.
 fn routes_module(
     schema: &Schema,
     ids: &[u32],
@@ -1155,8 +1149,7 @@ fn routes_module(
         code.blank();
         entries.push("Rates = rates".to_owned());
         if part.is_none() {
-            budgets_table(&mut code, budgets);
-            entries.push("Budgets = budgets".to_owned());
+            entries.push(instance_budget(budgets));
         }
     }
     code.table("return table.freeze({", &entries, "})");

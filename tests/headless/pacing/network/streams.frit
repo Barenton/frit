@@ -1,0 +1,22 @@
+// What a client sends unreliably. One of the builds leaves this file out.
+namespace Streams
+
+struct Cell { depth: u8 }
+
+event Walked { from: client, delivery: unreliable, rate: 10000/s, data: (number: u32) }
+event Painted { from: client, delivery: unreliable, rate: 10000/s, data: (strokes: bytes(..900)) }
+event Turned {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (step: u8),
+}
+// Costs far more to decode than it weighs.
+event Swept {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    rate: 10000/s,
+    data: (cells: Cell[..200]),
+}

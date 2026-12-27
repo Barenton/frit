@@ -275,6 +275,14 @@ A `Fire` in every frame runs at the player's frame rate, which can be 144 or
 240 a second. Send at a fixed interval instead. Besides its own rate, such an
 event uses up what the player's other messages share.
 
+A player also has budgets for everything they send, in packets, bytes and
+messages. Half of each is kept for reliable messages, so unreliable events
+sent too often lose some of their own messages and none of the reliable ones.
+Reliable messages over a budget wait on the client and arrive later, in order:
+by default a client sends 24 KB at once and then 32 KB a second. If you call
+`Network.Flush()` yourself, everything goes at once, and what is over a budget
+is lost.
+
 The default rate and what the server takes from one player in a second, in
 packets, bytes and messages, are set under `[budgets]` in `frit.toml`. The
 [configuration reference](spec/project.md#configuration) lists them.

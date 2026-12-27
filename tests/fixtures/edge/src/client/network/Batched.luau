@@ -31,7 +31,7 @@ function Batched.Up.Fire(value: number): (boolean, transport.SendError?)
 		return false, transport.StateError()
 	end
 	local start = batch.Size
-	if batch.Run == 32 and start <= 958 and batch.Messages < 256 and batch.Cost <= 32767 then
+	if batch.Run == 32 and start <= 958 and batch.Messages < 240 and batch.Cost <= 32767 then
 		messages.EncodeUp(batch.Data, start, value)
 		buffer.writeu16(batch.Data, batch.RunAt + 2, start - 2 - batch.RunAt)
 		batch.Size = start + 2
@@ -42,7 +42,7 @@ function Batched.Up.Fire(value: number): (boolean, transport.SendError?)
 	messages.EncodeUp(batch.Data, start + 4, value)
 	buffer.writeu32(batch.Data, start, 131104)
 	local frameEnd = start + 6
-	if frameEnd > 960 or batch.Messages >= 256 or batch.Cost + 1 > 32768 then
+	if frameEnd > 960 or batch.Messages >= 240 or batch.Cost + 1 > 32768 then
 		transport.Overflow(start, frameEnd, 1)
 		return true, nil
 	end

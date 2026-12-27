@@ -360,17 +360,34 @@ With manual flushing configured, nothing is sent until the game calls
 is queued without waiting for the frame. `Flush` does nothing unless the
 instance is `Ready`.
 
-The client's automatic flush keeps to the server's
-[packet budget](#limits), which one on every frame would pass at a high frame
-rate. It draws on a token bucket that refills at
-`budgets.packets_per_second` and holds one second's worth, half of what the
-server's does, or 2 if that is more. A flush takes one token for the batch of
-unreliable messages and one for the reliable queue, for whichever of the two
-has something to send. When there are too few, everything waits for a later
-frame. By default that lets a client flush on every frame up to 60 frames a
-second. A call to `Flush`, a batch that fills up and an unreliable event
-without `batch` send at once and do not draw on the bucket, but the server
-charges their packets like any other.
+What the server refuses is lost, so the client's automatic flush sends a
+reliable message only once the server is sure to take it. The server
+[keeps part](#what-is-kept-for-reliable-packets) of each of the player's four
+budgets for reliable packets, and the client has a token bucket for each that
+stays inside that part. A packet of the reliable queue is charged for itself,
+its bytes, its messages and their decode cost. The next packet is built to fit
+what the buckets still hold, and what does not fit waits for a later frame, in
+order. The batch of unreliable messages takes a token for its packet and
+nothing else. When the batch and the queue both have something to send, they go
+together once there are tokens for both, or once the bucket is full if it only
+holds one.
+
+The client's buckets refill at the budgets' rates and hold less than the
+server keeps: a quarter less, rounded up, but no more than half a second of the
+rate less. The network can bring packets closer together than they were sent,
+and the difference is what lets them be held back for a quarter of a second on
+the way without one being refused. By default a client can send 24,576 bytes and 180
+messages at once, and flush on every frame up to 60 frames a second. A client
+with nothing unreliable to send can use the whole of the server's buckets, and
+these are 49,152 bytes and 360 messages.
+
+A call to `Flush` sends what is queued at once, whether or not the server will
+take it. The packets are charged to the client's buckets, and the automatic
+flushes after it wait until those have made up for it. A batch that fills up and
+an unreliable event without `batch` also send at once, and are not charged.
+
+An event's own `rate` is not part of this. Messages that waited can arrive
+closer together than they were fired, and the server drops those over the rate.
 
 A flush sends each recipient's queued messages in the order they were
 accepted, as one or more packets. A packet is closed and the next one started
@@ -406,7 +423,9 @@ A batch never holds more than one packet. When a frame would take it past the
 unreliable packet limit, or past the frame or decode cost limit of a packet,
 what it holds is sent at once and the frame starts
 the next batch, so batching does not delay a burst and holds at most 960 bytes
-for each recipient. Batches are not counted against the queue limits or the
+for each recipient. The client also closes a batch before it holds more
+messages or decode cost than an unreliable packet can take from the server's
+full [buckets](#what-is-kept-for-reliable-packets). Batches are not counted against the queue limits or the
 per-frame allowances, and a batched send is never refused as `QueueFull`. A
 batch is discarded when its recipient leaves or the instance is destroyed.
 
@@ -447,7 +466,9 @@ drops the whole packet, and no listener runs for any part of it.
    client from saying Bye. An invalid one is charged against the packet
    budget.
 4. **Packet budget.** On the server, the call is charged against the player's
-   packet budget. A call over budget is dropped as `RateLimited`.
+   packet budget. A call over budget is dropped as `RateLimited`. In this and
+   the player's other budgets, an unreliable packet cannot use what is
+   [kept for reliable ones](#what-is-kept-for-reliable-packets).
 5. **Size.** The buffer's length must not exceed the packet limit for this
    remote and direction. On the server it is then charged against the player's
    byte budget, and a packet over budget is dropped as `RateLimited`.
@@ -724,6 +745,34 @@ byte burst holds two full packets of the larger kind, the message burst covers t
 frames-per-packet limit, and both decode bursts cover the per-packet decode
 cost. A packet that the client is allowed to build can therefore always pass a
 full set of buckets.
+
+### What is kept for reliable packets
+
+A client can send unreliable packets faster than the server takes them, and
+losing some of those is expected. They must not cost it reliable ones. So the
+server drops an unreliable packet as `RateLimited` when it would leave less
+than half of what one of the player's buckets can hold: packets, bytes,
+messages or decode cost. Only reliable packets can use that half. The budgets
+themselves are no larger for it, and what reliable packets do not use still
+goes to unreliable ones, since a bucket that is above half gives them
+everything it is refilled with.
+
+The line moves away from half when a budget is set low, so that every message
+the client can send still fits. The server keeps at least one packet, one
+message, and the bytes and the decode cost of the client's largest reliable
+messages, and beside each the part that the
+[client's own bucket](#batching-and-flushing) does without. It leaves at least
+one packet, one message, a full unreliable packet's bytes and the decode cost of
+the most expensive unreliable message. A bucket that is too small for all of
+this first gives up the part for packets the network holds back, as it does at
+one packet a second. One that cannot hold the most expensive message of each
+kind at once leaves room for the unreliable one, and a reliable one can then be
+lost to it. That takes a decode cost limit and two seconds of the decode budget
+that are both below what the two cost together.
+
+The instance's decode budget has no such part. All players share it, no client
+can tell what is left of it, and a reliable packet that finds it empty is
+dropped.
 
 The per-packet limits are compiled into both sides and are part of the
 [fingerprint](identity.md#fingerprint), because a sender splits its batches by

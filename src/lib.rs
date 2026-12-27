@@ -6,6 +6,7 @@
 //! renders the modules and `output` writes what changed. `build` runs them, and `cli` turns
 //! command lines into builds.
 
+pub mod buckets;
 pub mod build;
 pub mod cli;
 pub mod codegen;

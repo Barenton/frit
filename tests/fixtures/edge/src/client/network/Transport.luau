@@ -5,10 +5,10 @@
 local Shared = game:GetService("ReplicatedStorage")["Edge Shared"].network
 
 local Batch = require(Shared.Runtime.Batch)
-local Bucket = require(Shared.Runtime.Bucket)
 local Dispatch = require(Shared.Runtime.Dispatch)
 local Link = require(script.Parent.Link)
 local Outbox = require(Shared.Runtime.Outbox)
+local Pace = require(Shared.Runtime.Pace)
 local Protocol = require(Shared.Protocol)
 local Report = require(Shared.Runtime.Report)
 local Routes = require(script.Parent.Routes)
@@ -135,13 +135,12 @@ local PACKET_LIMITS = table.freeze({
 	Cost = LIMITS.DecodeCostToServer,
 }) :: Outbox.PacketLimits
 local FRAMES_TO_CLIENT = LIMITS.FramesToClient
--- The server's packet budget, which a flush on every frame of a fast screen would pass.
-local PACKET_RATE = Protocol.PacketsPerSecond
--- Half of what the server's bucket holds, and never less than one flush takes.
-local PACKET_BURST = math.max(2, PACKET_RATE)
+local BUDGETS = Protocol.Budgets :: Pace.Budgets
 local BATCH_BYTES = LIMITS.UnreliablePacket
-local BATCH_FRAMES = LIMITS.FramesToServer
-local BATCH_COST = LIMITS.DecodeCostToServer
+-- An unreliable packet has to leave the server's buckets what they keep for reliable ones.
+local BATCH_FRAMES = math.min(LIMITS.FramesToServer, BUDGETS.Messages.Burst - BUDGETS.Messages.Kept)
+local BATCH_COST =
+	math.min(LIMITS.DecodeCostToServer, BUDGETS.DecodeCost.Burst - BUDGETS.DecodeCost.Kept)
 
 local state: State = "Created"
 local startup: Startup? = nil
@@ -156,7 +155,7 @@ local outbox = Outbox.new()
 -- Batched unreliable messages.
 local batch = Batch.new(BATCH_BYTES, false)
 local flushing = false
-local packetBucket = Bucket.new(PACKET_RATE, PACKET_BURST, Link.Clock())
+local pace = Pace.new(BUDGETS, PACKET_LIMITS, Link.Clock())
 local frameBytesLeft = FRAME_BYTES
 local listenerSlots = Dispatch.NewSlots(IN_FLIGHT_LISTENERS, Link.Clock)
 local listeners: { [number]: Dispatch.List } = {}
@@ -665,34 +664,58 @@ local function overflow(start: number, finish: number, cost: number)
 	Batch.KeepLast(batch, start, finish, cost)
 end
 
-local function flush()
+-- Sends the batch and the queue. When it is `paced`, what the server might not take yet
+-- stays queued.
+local function send(paced: boolean)
 	local remote = reliable
 	if state ~= "Ready" or flushing or not remote then
 		return
 	end
 	flushing = true
+	Pace.Refill(pace, Link.Clock())
+	local batched = batch.Messages > 0
 	sendBatch()
 	while outbox.Messages > 0 do
-		local packet, references = Outbox.Take(outbox, PACKET_LIMITS, frameBytesLeft)
+		local limits = if paced then Pace.Next(pace) else PACKET_LIMITS
+		if not limits then
+			break
+		end
+		local messages = outbox.Messages
+		local cost = outbox.Cost
+		local packet, references = Outbox.Take(outbox, limits, frameBytesLeft)
 		if not packet then
 			break
 		end
-		frameBytesLeft -= buffer.len(packet)
+		local size = buffer.len(packet)
+		frameBytesLeft -= size
+		Pace.Spend(pace, size, messages - outbox.Messages, cost - outbox.Cost)
 		if references then
 			remote:FireServer(packet, references)
 		else
 			remote:FireServer(packet)
 		end
 	end
+	if batched then
+		-- It takes a turn at sending, after the queue has had one. The rest of what it costs
+		-- the server is not part of what is kept for the queue.
+		Pace.Spend(pace, 0, 0, 0)
+	end
 	flushing = false
 end
 
--- Flushes unless the packets it would send are over the server's budget. What is held back
--- goes with a later frame, where the server would have dropped it.
+local function flush()
+	send(false)
+end
+
+-- The batch and the queue go together or wait together, so that neither keeps the other
+-- from its turn at a high frame rate. A bucket that only holds one packet is enough for both.
 local function pacedFlush()
 	local packets = math.min(1, batch.Messages) + math.min(1, outbox.Messages)
-	if packets > 0 and Bucket.Take(packetBucket, packets, Link.Clock()) then
-		flush()
+	if packets > 0 then
+		Pace.Refill(pace, Link.Clock())
+		if pace.Packets >= math.min(packets, BUDGETS.Packets.Paced) then
+			send(true)
+		end
 	end
 end
 

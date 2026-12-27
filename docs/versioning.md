@@ -21,8 +21,8 @@ any effort as long as the generated modules of both sides come from one
 build.
 
 The [handshake](spec/runtime.md#handshake) checks the part that decides how a
-message is encoded: the wire version and the fingerprint. What only one side
-uses, such as an event's rate or the server's budgets, is not in either. A
+message is encoded: the wire version and the fingerprint. What does not change
+that, such as an event's rate or the server's budgets, is not in either. A
 client whose fingerprint differs is refused with `ProtocolMismatch` before it can send or
 receive a message, and nothing is kicked. Frit does not try to let an old
 client talk to a new server.

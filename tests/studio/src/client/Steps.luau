@@ -180,21 +180,26 @@ function steps.fireMany(path: string, count: number, ...: any): number
 	return accepted
 end
 
--- Fires the numbers from 1 to `count`, `perSecond` of them, taking the events in turn. With
--- `destroy`, the last one and the network's end are in the same frame. Returns how many
--- were accepted and the frames it took.
+-- Fires the numbers from 1 to `count`, `perSecond` of them, taking the events in turn, and
+-- the events in `streams` in every frame. With `destroy`, the last one and the network's end
+-- are in the same frame. Returns how many were accepted and the frames it took.
 function steps.firePaced(
 	paths: { string },
 	count: number,
 	perSecond: number,
-	destroy: string?
+	destroy: string?,
+	streams: { string }?
 ): (number, number)
 	local accepted, frames = 0, 0
+	local everyFrame: { string } = streams or {}
 	local startedAt = os.clock()
 	for index = 1, count do
 		while os.clock() < startedAt + index / perSecond do
 			RunService.Heartbeat:Wait()
 			frames += 1
+			for _, path in everyFrame do
+				event(path).Fire(Vector3.zero, 0)
+			end
 		end
 		if event(paths[index % #paths + 1]).Fire(index) then
 			accepted += 1

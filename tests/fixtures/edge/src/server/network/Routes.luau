@@ -83,16 +83,8 @@ local rates: { [number]: Rate } = {
 	[58] = { PerSecond = 60, Burst = 60 },
 }
 
-local budgets = table.freeze({
-	PacketsPerSecond = 120,
-	BytesPerSecond = 32768,
-	MessagesPerSecond = 240,
-	DecodeCostPerSecond = 32768,
-	InstanceDecodeCostPerSecond = 1048576,
-})
-
 return table.freeze({
 	Decoders = decoders,
 	Rates = rates,
-	Budgets = budgets,
+	InstanceDecodeCostPerSecond = 1048576,
 })

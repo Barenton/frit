@@ -49,9 +49,10 @@ shared_instance = "ReplicatedStorage.Shared.network"
 
 `limits` holds what both sides compile in, and changing one changes the
 [fingerprint](identity.md#fingerprint). `budgets` is the server's policy, and
-changing one leaves the fingerprint alone. Only the server's modules hold it,
-apart from `budgets.packets_per_second`, which also
-[paces the client's flush](runtime.md#batching-and-flushing).
+changing one leaves the fingerprint alone. The four budgets of a player are in
+both sides' modules, since they also
+[pace the client's flush](runtime.md#batching-and-flushing). Only the server's
+hold the other two.
 Both are described under [limits](runtime.md#limits). The queue sizes and the
 in-flight limits there are not configurable. `requests` is the client's
 policy for [requests](runtime.md#requests) and is not in the fingerprint
@@ -127,12 +128,12 @@ error is a terminal. A successful command prints nothing else.
 | `<shared>/Types/<Namespace>.luau` | The Luau types of one namespace's structs, enums, unions, maps, sets and aliases. Written only for a namespace that declares one. |
 | `<shared>/Codecs/<Namespace>.luau` | A reader and a writer for each of those types except aliases. Written only for a namespace that declares one. |
 | `<shared>/Messages/<Namespace>.luau` | An encoder and a decoder for each of the namespace's events and requests, and for each request's reply. Written only for a namespace that declares one. |
-| `<shared>/Protocol.luau` | The message table, the wire version, the fingerprint, the scope name, the flush mode, the packet budget and the compiled limits. |
+| `<shared>/Protocol.luau` | The message table, the wire version, the fingerprint, the scope name, the flush mode, the budgets of a player and the compiled limits. |
 | `<shared>/Runtime/*.luau` | The parts of the runtime both sides use. They are the same for every schema. |
 | `<server>/init.luau`, `<client>/init.luau` | The root module of each side: the lifecycle functions and one field per namespace. |
 | `<server>/Transport.luau`, `<client>/Transport.luau` | The side's [network instance](runtime.md#network-instances). |
 | `<server>/Link.luau`, `<client>/Link.luau` | Everything the side asks of the engine: its remotes, the players, the frame, timers and the clock. No other generated module touches the engine. |
-| `<server>/Routes.luau`, `<client>/Routes.luau` | The decoder for each message the side receives, and on the server each event's rate and the server's budgets. |
+| `<server>/Routes.luau`, `<client>/Routes.luau` | The decoder for each message the side receives, and on the server each event's rate and the instance's decode budget. |
 | `<server>/<Namespace>.luau`, `<client>/<Namespace>.luau` | The namespace's events for that side: `Fire`, `FireAll` and `FireList` for the ones it sends, `On` for the ones it receives. Its requests: `CallAsync` on the client and `Handle` on the server. Written only for a namespace that declares an event or a request. |
 | The lockfile | See [protocol identity](identity.md#lockfile). |
 | The manifest | See below. |

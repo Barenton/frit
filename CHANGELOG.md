@@ -4,6 +4,26 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
+## Unreleased
+
+Fixes to `v0.3.1`. The generated modules change for every schema, so run
+`frit build` after upgrading. Message IDs and fingerprints stay as they are.
+
+Generated code:
+
+- Unreliable events sent at once could use up a player's budgets, and the
+  server then dropped the player's reliable messages and requests too. Two such
+  events a frame were enough to lose most of them. The server now keeps half
+  of each of a player's budgets for reliable packets. A burst of unreliable
+  messages therefore has half of what it had.
+- The client's automatic flush kept to the server's packet budget only. A burst
+  of reliable messages over the byte, message or decode budget was sent at once
+  and the server dropped part of it. The client now keeps to all four, and what
+  is over them waits and arrives in order. By default a burst of more than
+  24 KB, or 180 messages, takes longer to arrive than it did.
+- Several packets in one flush are each counted against the packet budget,
+  where they counted as one.
+
 ## v0.3.1
 
 Fixes to `v0.3.0`. The generated modules change for every schema, so run

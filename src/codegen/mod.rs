@@ -11,6 +11,7 @@ mod protocol;
 mod runtime;
 mod types;
 
+use crate::buckets::Buckets;
 use crate::config::Config;
 use crate::fs;
 use crate::layout::{Layout, Limits};
@@ -46,6 +47,7 @@ pub fn generate(input: &Input) -> Vec<OutputFile> {
         config,
         ..
     } = *input;
+    let buckets = Buckets::new(schema, layout, limits, &config.budgets);
     let mut files: Vec<OutputFile> = Vec::new();
     let mut add = |directory: &str, name: &str, contents: String| {
         files.push(OutputFile {
@@ -70,8 +72,15 @@ pub fn generate(input: &Input) -> Vec<OutputFile> {
         let (directory, name) = slice.file(&fs::join(&config.shared, "Messages"));
         add(&directory, &name, messages::module(schema, layout, slice));
     }
-    for (name, module) in protocol::modules(schema, layout, ids, limits, input.fingerprint, config)
-    {
+    for (name, module) in protocol::modules(
+        schema,
+        layout,
+        ids,
+        limits,
+        &buckets,
+        input.fingerprint,
+        config,
+    ) {
         add(&config.shared, &name, module);
     }
 
@@ -95,6 +104,7 @@ pub fn generate(input: &Input) -> Vec<OutputFile> {
                     schema,
                     layout,
                     limits,
+                    &buckets,
                     ids,
                     slice,
                     side,

@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use super::luau::{self, Code};
 use super::{parts, HEADER};
+use crate::buckets::{Bucket, Buckets};
 use crate::config::{Config, Flush};
 use crate::layout::{Layout, Limits};
 use crate::model::{Delivery, Schema, Side};
@@ -16,6 +17,7 @@ pub fn modules(
     layout: &Layout,
     ids: &[u32],
     limits: &Limits,
+    buckets: &Buckets,
     fingerprint: &[u8],
     config: &Config,
 ) -> Vec<(String, String)> {
@@ -42,7 +44,7 @@ pub fn modules(
         code.close("end");
     }
     code.blank();
-    settings(&mut code, schema, limits, fingerprint, config);
+    settings(&mut code, schema, limits, buckets, fingerprint, config);
 
     let mut modules = Vec::new();
     let root = if blocks.is_empty() {
@@ -132,6 +134,7 @@ fn settings(
     code: &mut Code,
     schema: &Schema,
     limits: &Limits,
+    buckets: &Buckets,
     fingerprint: &[u8],
     config: &Config,
 ) {
@@ -170,10 +173,6 @@ fn settings(
         "ReferencesToClient = {},",
         references_from(Side::Server)
     ));
-    code.line(&format!(
-        "PacketsPerSecond = {},",
-        config.budgets.packets_per_second
-    ));
     code.line(&format!("PendingRequests = {},", config.pending_requests));
     code.table(
         "Limits = table.freeze({",
@@ -194,6 +193,31 @@ fn settings(
         ],
         "}),",
     );
+    code.open("Budgets = table.freeze({");
+    for (name, bucket) in [
+        ("Packets", buckets.packets),
+        ("Bytes", buckets.bytes),
+        ("Messages", buckets.messages),
+        ("DecodeCost", buckets.decode_cost),
+    ] {
+        let Bucket {
+            per_second,
+            burst,
+            kept,
+            paced,
+        } = bucket;
+        code.table(
+            &format!("{name} = table.freeze({{"),
+            &[
+                format!("PerSecond = {per_second}"),
+                format!("Burst = {burst}"),
+                format!("Kept = {kept}"),
+                format!("Paced = {paced}"),
+            ],
+            "}),",
+        );
+    }
+    code.close("}),");
     code.line("Messages = messages,");
     code.close("})");
 }

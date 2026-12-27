@@ -98,7 +98,6 @@ return table.freeze({
 	HasUnreliable = true,
 	ReferencesToServer = false,
 	ReferencesToClient = false,
-	PacketsPerSecond = 120,
 	PendingRequests = 64,
 	Limits = table.freeze({
 		UnreliablePacket = 960,
@@ -108,6 +107,32 @@ return table.freeze({
 		FramesToClient = 1024,
 		DecodeCostToServer = 32768,
 		DecodeCostToClient = 262144,
+	}),
+	Budgets = table.freeze({
+		Packets = table.freeze({
+			PerSecond = 120,
+			Burst = 240,
+			Kept = 120,
+			Paced = 90,
+		}),
+		Bytes = table.freeze({
+			PerSecond = 32768,
+			Burst = 65536,
+			Kept = 32768,
+			Paced = 24576,
+		}),
+		Messages = table.freeze({
+			PerSecond = 240,
+			Burst = 480,
+			Kept = 240,
+			Paced = 180,
+		}),
+		DecodeCost = table.freeze({
+			PerSecond = 32768,
+			Burst = 65536,
+			Kept = 32768,
+			Paced = 24576,
+		}),
 	}),
 	Messages = messages,
 })

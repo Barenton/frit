@@ -114,19 +114,22 @@ for id, message in MESSAGES do
 	end
 end
 local FRAMES_TO_SERVER = LIMITS.FramesToServer
-local BUDGETS = Routes.Budgets
--- A budget's bucket holds two seconds of its rate, and never less than one full packet
--- needs.
-local PACKET_RATE = BUDGETS.PacketsPerSecond
-local PACKET_BURST = 2 * PACKET_RATE
-local BYTE_RATE = BUDGETS.BytesPerSecond
-local BYTE_BURST =
-	math.max(2 * BYTE_RATE, 2 * LIMITS.ReliablePacketToServer, 2 * LIMITS.UnreliablePacket)
-local MESSAGE_RATE = BUDGETS.MessagesPerSecond
-local MESSAGE_BURST = math.max(2 * MESSAGE_RATE, FRAMES_TO_SERVER)
-local DECODE_RATE = BUDGETS.DecodeCostPerSecond
-local DECODE_BURST = math.max(2 * DECODE_RATE, LIMITS.DecodeCostToServer)
-local INSTANCE_DECODE_RATE = BUDGETS.InstanceDecodeCostPerSecond
+-- Each player's budgets. `Kept` is what an unreliable packet has to leave in a bucket, so
+-- that a client's streams cannot use up what its reliable messages need.
+local BUDGETS = Protocol.Budgets
+local PACKET_RATE = BUDGETS.Packets.PerSecond
+local PACKET_BURST = BUDGETS.Packets.Burst
+local PACKETS_KEPT = BUDGETS.Packets.Kept
+local BYTE_RATE = BUDGETS.Bytes.PerSecond
+local BYTE_BURST = BUDGETS.Bytes.Burst
+local BYTES_KEPT = BUDGETS.Bytes.Kept
+local MESSAGE_RATE = BUDGETS.Messages.PerSecond
+local MESSAGE_BURST = BUDGETS.Messages.Burst
+local MESSAGES_KEPT = BUDGETS.Messages.Kept
+local DECODE_RATE = BUDGETS.DecodeCost.PerSecond
+local DECODE_BURST = BUDGETS.DecodeCost.Burst
+local DECODE_KEPT = BUDGETS.DecodeCost.Kept
+local INSTANCE_DECODE_RATE = Routes.InstanceDecodeCostPerSecond
 local INSTANCE_DECODE_BURST = math.max(INSTANCE_DECODE_RATE, LIMITS.DecodeCostToServer)
 local SCRATCH = Wire.Scratch
 local clock = Link.Clock
@@ -631,7 +634,7 @@ local function receive(
 		return
 	end
 
-	if packetTokens < 1 then
+	if packetTokens < (if isReliable then 1 else PACKETS_KEPT + 1) then
 		return reject(player, "RateLimited")
 	end
 	session.PacketTokens = packetTokens - 1
@@ -639,7 +642,7 @@ local function receive(
 		return reject(player, "MalformedPacket")
 	end
 	local byteTokens = session.ByteTokens
-	if byteTokens < size then
+	if byteTokens < (if isReliable then size else BYTES_KEPT + size) then
 		return reject(player, "RateLimited")
 	end
 	session.ByteTokens = byteTokens - size
@@ -716,7 +719,7 @@ local function receive(
 		end
 	end
 	local messageTokens = session.MessageTokens
-	if messageTokens < frames then
+	if messageTokens < (if isReliable then frames else MESSAGES_KEPT + frames) then
 		return reject(player, "RateLimited")
 	end
 	session.MessageTokens = messageTokens - frames
@@ -744,6 +747,9 @@ local function receive(
 		)
 	end
 	local playerRoom = math.floor(session.DecodeTokens)
+	if not isReliable then
+		playerRoom = math.max(0, playerRoom - DECODE_KEPT)
+	end
 	local instanceRoom = math.floor(instanceDecodeTokens)
 	Wire.ResetCost(math.min(LIMITS.DecodeCostToServer, playerRoom, instanceRoom))
 	if count == 2 then

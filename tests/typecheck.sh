@@ -155,6 +155,15 @@ cp -r tests/headless/. "$headless"
 		luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
 			--no-strict-dm-types net run.luau wide.luau dead.luau reentry.luau
 	done
+	(
+		cd pacing
+		"$frit" build
+		for solver in false true; do
+			echo "$headless/pacing, new solver: $solver"
+			luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
+				--no-strict-dm-types net pacing.luau
+		done
+	)
 
 	# A decoder of more than three arguments has its values checked by passing them to its
 	# encoder in a branch that never runs. Each damaged copy makes the decoder produce one
