@@ -4,7 +4,10 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
-## Unreleased
+## v0.3.1
+
+Fixes to `v0.3.0`. The generated modules change for every schema, so run
+`frit build` after upgrading. Message IDs and fingerprints stay as they are.
 
 Generated code:
 
