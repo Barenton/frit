@@ -24,6 +24,8 @@ lune run dead.luau
 lune run deep.luau
 lune run reentry.luau
 lune run link.luau
+lune run counters.luau
+lune run client.luau
 lune run frames.luau 60 destroy
 lune run frames.luau 144 leave
 lune run frames.luau 240 server

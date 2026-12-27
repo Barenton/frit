@@ -55,8 +55,8 @@ check bench --ignore '**/generated/zap/**' --ignore '**/generated/blink/**' \
 	--ignore '**/generated/blinkblox/**' src
 
 # The guide's project, built the way the guide says. Its Luau examples are numbered in the
-# order they appear: the server script, three fragments of one, the client script and one
-# more server fragment.
+# order they appear: the server script, two fragments of one, the client script and two
+# more server fragments.
 example() {
 	awk -v want="$2" '
 		/^```luau$/ { count++; inside = (count == want); next }
@@ -72,7 +72,7 @@ examples() {
 		exit 1
 	fi
 }
-examples docs/guide.md 5
+examples docs/guide.md 6
 examples docs/recipes.md 6
 
 # The pinned tools only run from inside the repository.
@@ -87,6 +87,7 @@ awk '/^```json$/ { inside = 1; next } /^```$/ { inside = 0 } inside' docs/guide.
 	example docs/guide.md 2
 	example docs/guide.md 3
 	example docs/guide.md 5
+	example docs/guide.md 6
 	echo "end"
 	echo "fragments(...)"
 } >"$quickstart/src/server/Main.server.luau"
@@ -154,7 +155,8 @@ cp -r tests/headless/. "$headless"
 	for solver in false true; do
 		echo "$headless, new solver: $solver"
 		luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
-			--no-strict-dm-types net run.luau wide.luau dead.luau deep.luau reentry.luau
+			--no-strict-dm-types net run.luau wide.luau dead.luau deep.luau reentry.luau \
+			counters.luau client.luau
 	done
 	(
 		cd pacing

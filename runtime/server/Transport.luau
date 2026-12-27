@@ -5,6 +5,7 @@ local Shared = game:GetService("ReplicatedStorage").Frit
 
 local Batch = require(Shared.Runtime.Batch)
 local Bucket = require(Shared.Runtime.Bucket)
+local Counters = require(Shared.Runtime.Counters)
 local Dispatch = require(Shared.Runtime.Dispatch)
 local Link = require(script.Parent.Link)
 local Outbox = require(Shared.Runtime.Outbox)
@@ -20,6 +21,73 @@ export type SendFailures = { [Player]: SendError }
 -- What `FireList` takes: an array of players, or a table with players as its keys.
 export type Recipients = { Player } | { [Player]: any }
 export type RefuseReason = "ProtocolMismatch"
+
+-- The packets that were dropped whole, by reason.
+export type DroppedPackets = {
+	MalformedPacket: number,
+	EarlyUnreliable: number,
+	PacketBudget: number,
+	ByteBudget: number,
+	MessageBudget: number,
+	DecodeBudget: number,
+	InstanceDecodeBudget: number,
+}
+-- The tables with a string for a key are by the name of the message.
+export type Counters = {
+	SentPackets: number,
+	SentBytes: number,
+	SentMessages: number,
+	ReceivedPackets: number,
+	ReceivedBytes: number,
+	ReceivedMessages: number,
+	DroppedPackets: DroppedPackets,
+	DroppedMessages: {
+		RateLimited: { [string]: number },
+		NoListener: { [string]: number },
+		Overloaded: { [string]: number },
+		QueueFull: { [string]: number },
+	},
+	FailedListeners: { [string]: number },
+	QueuedBytes: number,
+	QueuedMessages: number,
+	PeakQueuedBytes: number,
+	PeakQueuedMessages: number,
+	WaitingListeners: number,
+	PeakWaitingListeners: number,
+	Flushes: number,
+	FlushSeconds: number,
+	PeakFlushSeconds: number,
+}
+export type PlayerCounters = {
+	ReceivedPackets: number,
+	ReceivedBytes: number,
+	ReceivedMessages: number,
+	DroppedPackets: DroppedPackets,
+	DroppedMessages: {
+		RateLimited: { [string]: number },
+		Overloaded: { [string]: number },
+	},
+	QueuedBytes: number,
+	QueuedMessages: number,
+	WaitingListeners: number,
+}
+
+type DropReason =
+	"MalformedPacket"
+	| "EarlyUnreliable"
+	| "PacketBudget"
+	| "ByteBudget"
+	| "MessageBudget"
+	| "DecodeBudget"
+	| "InstanceDecodeBudget"
+
+-- What came from one player.
+type PlayerCounts = {
+	Received: Counters.Traffic,
+	DroppedPackets: Counters.Counts,
+	RateLimited: Counters.Counts,
+	Overloaded: Counters.Counts,
+}
 
 type SessionState = "AwaitingHello" | "Accepted" | "Ready" | "Refused" | "Closed"
 
@@ -39,6 +107,7 @@ type Session = {
 	MessageTokens: number,
 	DecodeTokens: number,
 	Rates: { [number]: Bucket.Bucket },
+	Counts: PlayerCounts,
 }
 
 local FRAME_HEADER = 4
@@ -173,6 +242,14 @@ local listeners: { [number]: Dispatch.List } = {}
 local readyCallbacks = Dispatch.Empty
 local refusedCallbacks = Dispatch.Empty
 
+-- What `counters` adds up, with what each session has counted.
+local sent = Counters.NewTraffic()
+local flushes = Counters.NewFlushes()
+local peakQueue = { Bytes = 0, Messages = 0 }
+local noListener: Counters.Counts = {}
+local queueFull: Counters.Counts = {}
+local failedListeners: Counters.Counts = {}
+
 -- What `Begin`, `BeginAll` and `BeginList` leave for the commit that follows them.
 local pendingSession: Session? = nil
 local pendingTargets: { Player } = {}
@@ -207,9 +284,38 @@ local deliverList = Dispatch.Empty
 local deliverEntry = 0
 local deliveries = 0
 
+local function newPlayerCounts(): PlayerCounts
+	return {
+		Received = Counters.NewTraffic(),
+		DroppedPackets = {},
+		RateLimited = {},
+		Overloaded = {},
+	}
+end
+
+-- What the sessions counted that are gone.
+local departed = newPlayerCounts()
+
+local function addPlayerCounts(into: PlayerCounts, from: PlayerCounts)
+	into.Received.Packets += from.Received.Packets
+	into.Received.Bytes += from.Received.Bytes
+	into.Received.Messages += from.Received.Messages
+	Counters.Merge(into.DroppedPackets, from.DroppedPackets)
+	Counters.Merge(into.RateLimited, from.RateLimited)
+	Counters.Merge(into.Overloaded, from.Overloaded)
+end
+
+-- Between two flushes the queues only grow, except when one is discarded, so looking before
+-- either sees the most they held.
+local function noteQueues()
+	peakQueue.Bytes = math.max(peakQueue.Bytes, totalQueueBytes)
+	peakQueue.Messages = math.max(peakQueue.Messages, totalQueueMessages)
+end
+
 -- Counts a packet that was dropped, by reason and sender.
-local function reject(player: Player, reason: string)
-	Report.Count(`{reason} from {player.UserId}`)
+local function reject(session: Session, reason: DropReason)
+	Counters.Add(session.Counts.DroppedPackets, reason)
+	Report.Count(`{reason} from {session.Player.UserId}`)
 end
 
 local function stateError(): SendError?
@@ -249,6 +355,7 @@ end
 local function discardQueue(session: Session)
 	local outbox = session.Outbox
 	if outbox then
+		noteQueues()
 		totalQueueBytes -= Outbox.Bytes(outbox)
 		totalQueueMessages -= outbox.Messages
 		session.Outbox = nil
@@ -291,6 +398,7 @@ local function createSession(player: Player)
 		MessageTokens = MESSAGE_BURST,
 		DecodeTokens = DECODE_BURST,
 		Rates = {},
+		Counts = newPlayerCounts(),
 	}
 	sessionCount += 1
 end
@@ -302,6 +410,7 @@ local function retireSession(player: Player)
 	end
 	sessions[player] = nil
 	sessionCount -= 1
+	addPlayerCounts(departed, session.Counts)
 	leaveReady(session)
 	session.State = "Closed"
 	table.clear(session.Rates)
@@ -319,6 +428,7 @@ local function runCallbacks(list: Dispatch.List, session: Session, expected: Ses
 			return
 		end
 		if entry.Connected and not Dispatch.Run(entry, callbackSlots, player, ...) then
+			Counters.Add(session.Counts.Overloaded, entry.Source)
 			Report.Count("Overloaded")
 		end
 	end
@@ -447,15 +557,20 @@ end
 -- dropped, and its caller stops waiting at its timeout.
 local function replyFailure(session: Session, id: number, call: number, status: number)
 	local outbox = session.Outbox
+	if not outbox then
+		-- A listener called before for the same packet ended the session.
+		return
+	end
 	local size = FRAME_HEADER + REPLY_HEADER
 	if
-		not outbox
-		or outbox.Tail - outbox.Head + size > QUEUE_BYTES
+		outbox.Tail - outbox.Head + size > QUEUE_BYTES
 		or outbox.Messages >= QUEUE_MESSAGES
 		or totalQueueBytes + size > TOTAL_QUEUE_BYTES
 		or totalQueueMessages >= TOTAL_QUEUE_MESSAGES
 	then
-		return Report.Count("ReplyDropped")
+		local name = MESSAGES[id].Name
+		Counters.Add(queueFull, name)
+		return Report.Count(`{name} found a full queue`)
 	end
 	buffer.writeu16(REPLY, 0, id)
 	buffer.writeu16(REPLY, 2, REPLY_HEADER)
@@ -497,11 +612,17 @@ local function deliver()
 			end
 			list = listeners[id] or Dispatch.Empty
 			if #list == 0 then
+				if state ~= "Ready" or sessions[player] ~= session or session.State ~= "Ready" then
+					-- `Destroy` removes the listeners, and what is left of the packet had some.
+					break
+				end
+				local name = MESSAGES[id].Name
+				Counters.Add(noListener, name)
 				if IS_REQUEST[id] then
-					Report.Count(`{MESSAGES[id].Name} had no handler`)
+					Report.Count(`{name} had no handler`)
 					replyFailure(session, id, callOf(index), NO_HANDLER)
 				else
-					Report.Count(`{MESSAGES[id].Name} had no listener`)
+					Report.Count(`{name} had no listener`)
 				end
 			end
 			position = 0
@@ -521,6 +642,7 @@ local function deliver()
 			(slots.Count >= slots.Limit and not Dispatch.Reclaim(slots))
 			or (playerSlots.Count >= playerSlots.Limit and not Dispatch.Reclaim(playerSlots))
 		then
+			Counters.Add(session.Counts.Overloaded, entry.Source)
 			Report.Count("Overloaded")
 			if IS_REQUEST[frameIds[index]] then
 				replyFailure(session, frameIds[index], callOf(index), OVERLOADED)
@@ -575,6 +697,18 @@ local function deliver()
 	deliverList = Dispatch.Empty
 end
 
+-- Counts the messages of an accepted packet that were over their rate. Before any listener
+-- runs, because one can end the session, and nothing is counted for it after that.
+local function countLimited(session: Session, frames: number)
+	for index = 1, frames do
+		if frameSkipped[index] then
+			local name = MESSAGES[frameIds[index]].Name
+			Counters.Add(session.Counts.RateLimited, name)
+			Report.Count(`{name} was over its rate`)
+		end
+	end
+end
+
 local function spendDecode(session: Session, playerCost: number, instanceCost: number)
 	session.DecodeTokens = math.max(0, session.DecodeTokens - playerCost)
 	instanceDecodeTokens = math.max(0, instanceDecodeTokens - instanceCost)
@@ -600,14 +734,14 @@ local function receive(
 		count ~= 1
 		and not (count == 2 and isReliable and REFERENCES_ARRIVE and type(references) == "table")
 	then
-		return reject(player, "MalformedPacket")
+		return reject(session, "MalformedPacket")
 	end
 	if type(packet) ~= "buffer" then
-		return reject(player, "MalformedPacket")
+		return reject(session, "MalformedPacket")
 	end
 	local size = buffer.len(packet)
 	if size < FRAME_HEADER then
-		return reject(player, "MalformedPacket")
+		return reject(session, "MalformedPacket")
 	end
 
 	local now = clock()
@@ -625,31 +759,31 @@ local function receive(
 	if isReliable and buffer.readu16(packet, 0) < FIRST_MESSAGE_ID then
 		if not receiveControl(session, packet, size) then
 			if packetTokens < 1 then
-				return reject(player, "RateLimited")
+				return reject(session, "PacketBudget")
 			end
 			session.PacketTokens = packetTokens - 1
-			reject(player, "MalformedPacket")
+			reject(session, "MalformedPacket")
 		end
 		return
 	end
 
 	if packetTokens < (if isReliable then 1 else PACKETS_KEPT + 1) then
-		return reject(player, "RateLimited")
+		return reject(session, "PacketBudget")
 	end
 	session.PacketTokens = packetTokens - 1
 	if size > (if isReliable then LIMITS.ReliablePacketToServer else LIMITS.UnreliablePacket) then
-		return reject(player, "MalformedPacket")
+		return reject(session, "MalformedPacket")
 	end
 	local byteTokens = session.ByteTokens
 	if byteTokens < (if isReliable then size else BYTES_KEPT + size) then
-		return reject(player, "RateLimited")
+		return reject(session, "ByteBudget")
 	end
 	session.ByteTokens = byteTokens - size
 
 	if sessionState ~= "Ready" then
 		-- Unreliable packets are not ordered against the client's Ready.
 		return reject(
-			player,
+			session,
 			if not isReliable and sessionState == "Accepted"
 				then "EarlyUnreliable"
 				else "MalformedPacket"
@@ -669,7 +803,7 @@ local function receive(
 	local frameCost = 0
 	while offset < size do
 		if size - offset < FRAME_HEADER then
-			return reject(player, "MalformedPacket")
+			return reject(session, "MalformedPacket")
 		end
 		local id = buffer.readu16(packet, offset)
 		local length = buffer.readu16(packet, offset + 2)
@@ -680,21 +814,21 @@ local function receive(
 			frameCost = MIN_COST[id]
 		end
 		if not minSize or length < minSize then
-			return reject(player, "MalformedPacket")
+			return reject(session, "MalformedPacket")
 		end
 		local payload = offset + FRAME_HEADER
 		offset = payload + length
 		if offset > size then
-			return reject(player, "MalformedPacket")
+			return reject(session, "MalformedPacket")
 		end
 		if length > maxSize then
 			-- Only a run is longer than its message: several payloads of one size.
 			if minSize ~= maxSize or length % minSize ~= 0 then
-				return reject(player, "MalformedPacket")
+				return reject(session, "MalformedPacket")
 			end
 			local joined = length / minSize
 			if frames + joined > FRAMES_TO_SERVER then
-				return reject(player, "MalformedPacket")
+				return reject(session, "MalformedPacket")
 			end
 			frames += 1
 			frameIds[frames] = id
@@ -710,7 +844,7 @@ local function receive(
 		else
 			frames += 1
 			if frames > FRAMES_TO_SERVER then
-				return reject(player, "MalformedPacket")
+				return reject(session, "MalformedPacket")
 			end
 			frameIds[frames] = id
 			frameEnds[frames] = offset
@@ -719,9 +853,10 @@ local function receive(
 	end
 	local messageTokens = session.MessageTokens
 	if messageTokens < (if isReliable then frames else MESSAGES_KEPT + frames) then
-		return reject(player, "RateLimited")
+		return reject(session, "MessageBudget")
 	end
 	session.MessageTokens = messageTokens - frames
+	local isLimited = false
 	for index = 1, frames do
 		local id = frameIds[index]
 		local bucket = session.Rates[id]
@@ -730,11 +865,9 @@ local function receive(
 			bucket = Bucket.new(rate.PerSecond, rate.Burst, now)
 			session.Rates[id] = bucket
 		end
-		local allowed = Bucket.Take(bucket, 1, now)
-		frameSkipped[index] = not allowed
-		if not allowed then
-			Report.Count(`{MESSAGES[id].Name} was over its rate`)
-		end
+		local isOver = not Bucket.Take(bucket, 1, now)
+		frameSkipped[index] = isOver
+		isLimited = isLimited or isOver
 	end
 
 	local sinceInstance = now - instanceRefilledAt
@@ -763,6 +896,13 @@ local function receive(
 		-- The limit given to the decoders kept the cost within both buckets.
 		session.DecodeTokens -= cost
 		instanceDecodeTokens -= cost
+		local received = session.Counts.Received
+		received.Packets += 1
+		received.Bytes += size
+		received.Messages += frames
+		if isLimited then
+			countLimited(session, frames)
+		end
 		frameCount = frames
 		deliverSession = session
 		deliverFrame = 0
@@ -776,17 +916,17 @@ local function receive(
 		local accepted = cost - Wire.LastCharge()
 		if cost > LIMITS.DecodeCostToServer then
 			spendDecode(session, accepted, accepted)
-			reject(player, "MalformedPacket")
+			reject(session, "MalformedPacket")
 		elseif cost > playerRoom then
 			spendDecode(session, accepted, accepted)
-			reject(player, "RateLimited")
+			reject(session, "DecodeBudget")
 		else
 			spendDecode(session, cost, accepted)
-			reject(player, "RateLimited")
+			reject(session, "InstanceDecodeBudget")
 		end
 	else
 		spendDecode(session, cost, cost)
-		reject(player, "MalformedPacket")
+		reject(session, "MalformedPacket")
 		if problem ~= Wire.Malformed then
 			Report.Count("DecoderError")
 			Report.Log(`a decoder failed:\n{problem}`)
@@ -819,9 +959,12 @@ local function onUnreliable(player: Player, ...: unknown)
 	receive(player, false, select("#", ...), (...), nil)
 end
 
--- Hands an unreliable packet to the engine for each target.
-local function fireUnreliable(targets: { Session }, packet: buffer)
+-- Hands an unreliable packet of this many messages to the engine for each target.
+local function fireUnreliable(targets: { Session }, packet: buffer, messages: number)
 	local remote = unreliable :: Link.Unreliable
+	sent.Packets += #targets
+	sent.Bytes += #targets * buffer.len(packet)
+	sent.Messages += #targets * messages
 	if targets == readySessions and #targets > 1 and #targets == sessionCount then
 		-- Every player is a target. One call costs about the same for any number of
 		-- them, and a little more than `FireClient` does for one.
@@ -835,14 +978,18 @@ end
 
 -- Sends what a batch holds, to its session or to every ready one.
 local function sendBatch(batch: Batch.Batch, session: Session?)
-	if batch.Messages == 0 then
+	local messages = batch.Messages
+	if messages == 0 then
 		return
 	end
 	if session then
 		local remote = unreliable :: Link.Unreliable
+		sent.Packets += 1
+		sent.Bytes += batch.Size
+		sent.Messages += messages
 		remote:FireClient(session.Player, Batch.Take(batch))
 	elseif #readySessions > 0 then
-		fireUnreliable(readySessions, Batch.Take(batch))
+		fireUnreliable(readySessions, Batch.Take(batch), messages)
 	else
 		Batch.Discard(batch)
 	end
@@ -892,6 +1039,9 @@ local function flush()
 		return
 	end
 	flushing = true
+	local startedAt = clock()
+	local packetsBefore = sent.Packets
+	noteQueues()
 	sendBatch(sharedBatch, nil)
 	for _, session in readySessions do
 		if session.Batch then
@@ -913,10 +1063,14 @@ local function flush()
 					break
 				end
 				local size = buffer.len(packet)
+				local messages = before - outbox.Messages
 				session.FrameBytes -= size
 				frameBytesLeft -= size
 				totalQueueBytes -= size
-				totalQueueMessages -= before - outbox.Messages
+				totalQueueMessages -= messages
+				sent.Packets += 1
+				sent.Bytes += size
+				sent.Messages += messages
 				if references then
 					remote:FireClient(session.Player, packet, references)
 				else
@@ -932,6 +1086,9 @@ local function flush()
 			end
 		end
 		index = if index == count then 1 else index + 1
+	end
+	if sent.Packets > packetsBefore then
+		Counters.Timed(flushes, clock() - startedAt)
 	end
 	flushing = false
 end
@@ -957,7 +1114,9 @@ local function close()
 		connection:Disconnect()
 	end
 	table.clear(connections)
+	noteQueues()
 	for _, session in sessions do
+		addPlayerCounts(departed, session.Counts)
 		session.State = "Closed"
 		session.Outbox = nil
 		session.Batch = nil
@@ -1056,13 +1215,89 @@ local function isReady(player: Player): boolean
 	return session ~= nil and session.State == "Ready"
 end
 
+local function droppedPackets(counts: Counters.Counts): DroppedPackets
+	return {
+		MalformedPacket = counts.MalformedPacket or 0,
+		EarlyUnreliable = counts.EarlyUnreliable or 0,
+		PacketBudget = counts.PacketBudget or 0,
+		ByteBudget = counts.ByteBudget or 0,
+		MessageBudget = counts.MessageBudget or 0,
+		DecodeBudget = counts.DecodeBudget or 0,
+		InstanceDecodeBudget = counts.InstanceDecodeBudget or 0,
+	}
+end
+
+local function counters(): Counters
+	noteQueues()
+	-- A listener that calls this holds a slot and has not yielded with it.
+	listenerSlots.Peak = math.max(listenerSlots.Peak, listenerSlots.Count)
+	local players = newPlayerCounts()
+	addPlayerCounts(players, departed)
+	for _, session in sessions do
+		addPlayerCounts(players, session.Counts)
+	end
+	return {
+		SentPackets = sent.Packets,
+		SentBytes = sent.Bytes,
+		SentMessages = sent.Messages,
+		ReceivedPackets = players.Received.Packets,
+		ReceivedBytes = players.Received.Bytes,
+		ReceivedMessages = players.Received.Messages,
+		DroppedPackets = droppedPackets(players.DroppedPackets),
+		DroppedMessages = {
+			RateLimited = players.RateLimited,
+			NoListener = table.clone(noListener),
+			Overloaded = players.Overloaded,
+			QueueFull = table.clone(queueFull),
+		},
+		FailedListeners = table.clone(failedListeners),
+		QueuedBytes = totalQueueBytes,
+		QueuedMessages = totalQueueMessages,
+		PeakQueuedBytes = peakQueue.Bytes,
+		PeakQueuedMessages = peakQueue.Messages,
+		WaitingListeners = listenerSlots.Count,
+		PeakWaitingListeners = listenerSlots.Peak,
+		Flushes = flushes.Count,
+		FlushSeconds = flushes.Seconds,
+		PeakFlushSeconds = flushes.PeakSeconds,
+	}
+end
+
+local function playerCounters(player: Player): PlayerCounters?
+	local session = sessions[player]
+	if not session then
+		return nil
+	end
+	local counts = session.Counts
+	local outbox = session.Outbox
+	return {
+		ReceivedPackets = counts.Received.Packets,
+		ReceivedBytes = counts.Received.Bytes,
+		ReceivedMessages = counts.Received.Messages,
+		DroppedPackets = droppedPackets(counts.DroppedPackets),
+		DroppedMessages = {
+			RateLimited = table.clone(counts.RateLimited),
+			Overloaded = table.clone(counts.Overloaded),
+		},
+		QueuedBytes = if outbox then Outbox.Bytes(outbox) else 0,
+		QueuedMessages = if outbox then outbox.Messages else 0,
+		WaitingListeners = session.Slots.Count,
+	}
+end
+
 local function noop() end
 
 local function onPlayerReady(callback: (player: Player) -> ()): () -> ()
 	if state == "Closing" or state == "Closed" then
 		return noop
 	end
-	local list, entry = Dispatch.Add(readyCallbacks, callback, "An OnPlayerReady callback")
+	local list, entry = Dispatch.Add(
+		readyCallbacks,
+		callback,
+		"An OnPlayerReady callback",
+		"OnPlayerReady",
+		failedListeners
+	)
 	readyCallbacks = list
 	return function()
 		entry.Connected = false
@@ -1074,7 +1309,13 @@ local function onPlayerRefused(callback: (player: Player, reason: RefuseReason) 
 	if state == "Closing" or state == "Closed" then
 		return noop
 	end
-	local list, entry = Dispatch.Add(refusedCallbacks, callback, "An OnPlayerRefused callback")
+	local list, entry = Dispatch.Add(
+		refusedCallbacks,
+		callback,
+		"An OnPlayerRefused callback",
+		"OnPlayerRefused",
+		failedListeners
+	)
 	refusedCallbacks = list
 	return function()
 		entry.Connected = false
@@ -1089,10 +1330,12 @@ local function on(id: number, listener: (...any) -> ()): () -> ()
 		return noop
 	end
 	local current = listeners[id] or Dispatch.Empty
+	local name = MESSAGES[id].Name
 	if #current >= LISTENERS_PER_EVENT then
-		error(`{MESSAGES[id].Name} already has {LISTENERS_PER_EVENT} listeners`, 3)
+		error(`{name} already has {LISTENERS_PER_EVENT} listeners`, 3)
 	end
-	local list, entry = Dispatch.Add(current, listener, `A listener for {MESSAGES[id].Name}`)
+	local list, entry =
+		Dispatch.Add(current, listener, `A listener for {name}`, name, failedListeners)
 	listeners[id] = list
 	return function()
 		entry.Connected = false
@@ -1134,6 +1377,7 @@ local function enqueue(session: Session, size: number, cost: number): SendError?
 		or totalQueueBytes + size > TOTAL_QUEUE_BYTES
 		or totalQueueMessages >= TOTAL_QUEUE_MESSAGES
 	then
+		Counters.Add(queueFull, MESSAGES[buffer.readu16(SCRATCH, 0)].Name)
 		return "QueueFull"
 	end
 	Outbox.Push(outbox, SCRATCH, size, cost)
@@ -1196,13 +1440,19 @@ local function handle(
 		buffer.writeu32(SCRATCH, 4, call)
 		buffer.writeu8(SCRATCH, 8, 0)
 		if enqueue(session, frameEnd, replyCost + Wire.Cost()) then
-			Report.Count("ReplyDropped")
+			Report.Count(`{message.Name} found a full queue`)
 		elseif message.References then
 			attachReferences(session)
 		end
 	end
 
-	local list, added = Dispatch.Add(Dispatch.Empty, answer, `The handler for {message.Name}`)
+	local list, added = Dispatch.Add(
+		Dispatch.Empty,
+		answer,
+		`The handler for {message.Name}`,
+		message.Name,
+		failedListeners
+	)
 	entry = added
 	listeners[id] = list
 	return function()
@@ -1256,6 +1506,9 @@ local function commit(id: number, frameEnd: number, cost: number): (boolean, Sen
 		addToBatch(batch, session, size, cost)
 	else
 		local remote = unreliable :: Link.Unreliable
+		sent.Packets += 1
+		sent.Bytes += size
+		sent.Messages += 1
 		remote:FireClient(session.Player, copyFrame(size))
 	end
 	return true, nil
@@ -1302,7 +1555,7 @@ local function offer(
 	elseif #targets == 0 then
 		return true, nil, nil
 	elseif not message.Batched then
-		fireUnreliable(targets, copyFrame(size))
+		fireUnreliable(targets, copyFrame(size), 1)
 	else
 		for _, session in targets do
 			local batch = session.Batch or Batch.new(BATCH_BYTES, true)
@@ -1439,6 +1692,8 @@ return table.freeze({
 	IsReady = isReady,
 	Except = except,
 	Error = ERROR,
+	Counters = counters,
+	PlayerCounters = playerCounters,
 	OnPlayerReady = onPlayerReady,
 	OnPlayerRefused = onPlayerRefused,
 	On = on,

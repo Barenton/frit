@@ -5,6 +5,7 @@
 local Shared = game:GetService("ReplicatedStorage")["Edge Shared"].network
 
 local Batch = require(Shared.Runtime.Batch)
+local Counters = require(Shared.Runtime.Counters)
 local Dispatch = require(Shared.Runtime.Dispatch)
 local Link = require(script.Parent.Link)
 local Outbox = require(Shared.Runtime.Outbox)
@@ -29,6 +30,35 @@ export type RequestError =
 export type Failure = { Ok: false, Error: RequestError }
 export type Result<T> = { Ok: true, Value: T } | Failure
 export type Done = { Ok: true } | Failure
+
+-- The tables with a string for a key are by the name of the message.
+export type Counters = {
+	SentPackets: number,
+	SentBytes: number,
+	SentMessages: number,
+	ReceivedPackets: number,
+	ReceivedBytes: number,
+	ReceivedMessages: number,
+	DroppedPackets: { MalformedPacket: number },
+	DroppedMessages: {
+		NoListener: { [string]: number },
+		Overloaded: { [string]: number },
+		QueueFull: { [string]: number },
+		LateReply: { [string]: number },
+	},
+	FailedListeners: { [string]: number },
+	QueuedBytes: number,
+	QueuedMessages: number,
+	PeakQueuedBytes: number,
+	PeakQueuedMessages: number,
+	WaitingListeners: number,
+	PeakWaitingListeners: number,
+	WaitingCalls: number,
+	PeakWaitingCalls: number,
+	Flushes: number,
+	FlushSeconds: number,
+	PeakFlushSeconds: number,
+}
 
 -- A request that is waiting for its reply.
 type Call = {
@@ -161,7 +191,20 @@ local listenerSlots = Dispatch.NewSlots(IN_FLIGHT_LISTENERS, Link.Clock)
 local listeners: { [number]: Dispatch.List } = {}
 local calls: { [number]: Call } = {}
 local callCount = 0
+local peakCallCount = 0
 local nextCall = 0
+
+-- What `counters` returns, with what the queues hold.
+local sent = Counters.NewTraffic()
+local received = Counters.NewTraffic()
+local malformedPackets = 0
+local flushes = Counters.NewFlushes()
+local peakQueue = { Bytes = 0, Messages = 0 }
+local noListener: Counters.Counts = {}
+local overloaded: Counters.Counts = {}
+local queueFull: Counters.Counts = {}
+local lateReply: Counters.Counts = {}
+local failedListeners: Counters.Counts = {}
 
 -- The frames of the packet being received. A message of up to three arguments has them in
 -- the three lists. A longer one has them in `frameValues`, from the position after its
@@ -189,6 +232,17 @@ local deliverFrame = 0
 local deliverList = Dispatch.Empty
 local deliverEntry = 0
 local deliveries = 0
+
+-- Between two flushes the queue only grows, so looking before one sees the most it held.
+local function noteQueue()
+	peakQueue.Bytes = math.max(peakQueue.Bytes, Outbox.Bytes(outbox))
+	peakQueue.Messages = math.max(peakQueue.Messages, outbox.Messages)
+end
+
+local function reject()
+	malformedPackets += 1
+	Report.Count("MalformedPacket")
+end
 
 local function sendControl(id: number)
 	local remote = reliable
@@ -238,6 +292,7 @@ local function finishReply(id: number, call: number, status: number, value: any)
 	local pending = calls[call]
 	if not pending or pending.Id ~= id then
 		-- The caller stopped waiting before the reply came.
+		Counters.Add(lateReply, MESSAGES[id].Name)
 		return Report.Count("LateReply")
 	end
 	if status == 0 then
@@ -283,6 +338,7 @@ local function close()
 		end
 	end
 	table.clear(listeners)
+	noteQueue()
 	outbox = Outbox.new()
 	Wire.ClearReferences()
 	Link.Close()
@@ -423,10 +479,17 @@ local function deliver()
 			end
 			local id = frameIds[index]
 			list = listeners[id] or Dispatch.Empty
-			if IS_REPLY[id] then
-				finishReply(id, frameFirst[index], frameSecond[index], frameThird[index])
-			elseif #list == 0 then
-				Report.Count(`{MESSAGES[id].Name} had no listener`)
+			if #list == 0 then
+				if state ~= "Ready" then
+					-- `Destroy` ends the calls and removes the listeners, and what is left of the
+					-- packet was for them.
+					break
+				elseif IS_REPLY[id] then
+					finishReply(id, frameFirst[index], frameSecond[index], frameThird[index])
+				else
+					Counters.Add(noListener, MESSAGES[id].Name)
+					Report.Count(`{MESSAGES[id].Name} had no listener`)
+				end
 			end
 			position = 0
 			arguments = ARGUMENTS[id]
@@ -439,6 +502,7 @@ local function deliver()
 			continue
 		end
 		if slots.Count >= slots.Limit and not Dispatch.Reclaim(slots) then
+			Counters.Add(overloaded, entry.Source)
 			Report.Count("Overloaded")
 			continue
 		end
@@ -514,18 +578,18 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 		count ~= 1
 		and not (count == 2 and isReliable and REFERENCES_ARRIVE and type(references) == "table")
 	then
-		return Report.Count("MalformedPacket")
+		return reject()
 	end
 	if type(packet) ~= "buffer" then
-		return Report.Count("MalformedPacket")
+		return reject()
 	end
 	local size = buffer.len(packet)
 	if size < FRAME_HEADER then
-		return Report.Count("MalformedPacket")
+		return reject()
 	end
 	if isReliable and buffer.readu16(packet, 0) < FIRST_MESSAGE_ID then
 		if not receiveControl(packet, size) then
-			Report.Count("MalformedPacket")
+			reject()
 		end
 		return
 	end
@@ -534,7 +598,7 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 		or size
 			> (if isReliable then LIMITS.ReliablePacketToClient else LIMITS.UnreliablePacket)
 	then
-		return Report.Count("MalformedPacket")
+		return reject()
 	end
 
 	local minSizes = if isReliable then RELIABLE_MIN else UNRELIABLE_MIN
@@ -550,7 +614,7 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 	local frameCost = 0
 	while offset < size do
 		if size - offset < FRAME_HEADER then
-			return Report.Count("MalformedPacket")
+			return reject()
 		end
 		local id = buffer.readu16(packet, offset)
 		local length = buffer.readu16(packet, offset + 2)
@@ -561,21 +625,21 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 			frameCost = MIN_COST[id]
 		end
 		if not minSize or length < minSize then
-			return Report.Count("MalformedPacket")
+			return reject()
 		end
 		local payload = offset + FRAME_HEADER
 		offset = payload + length
 		if offset > size then
-			return Report.Count("MalformedPacket")
+			return reject()
 		end
 		if length > maxSize then
 			-- Only a run is longer than its message: several payloads of one size.
 			if minSize ~= maxSize or length % minSize ~= 0 then
-				return Report.Count("MalformedPacket")
+				return reject()
 			end
 			local joined = length / minSize
 			if frames + joined > FRAMES_TO_CLIENT then
-				return Report.Count("MalformedPacket")
+				return reject()
 			end
 			frames += 1
 			frameIds[frames] = id
@@ -591,7 +655,7 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 		else
 			frames += 1
 			if frames > FRAMES_TO_CLIENT then
-				return Report.Count("MalformedPacket")
+				return reject()
 			end
 			frameIds[frames] = id
 			frameEnds[frames] = offset
@@ -609,6 +673,9 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 		Wire.SetReferences(nil)
 	end
 	if ok then
+		received.Packets += 1
+		received.Bytes += size
+		received.Messages += frames
 		frameCount = frames
 		deliverFrame = 0
 		deliverList = Dispatch.Empty
@@ -616,7 +683,7 @@ local function receive(isReliable: boolean, count: number, packet: unknown, refe
 			deliveries += 1
 		until Dispatch.Work(deliver, listenerSlots)
 	else
-		Report.Count("MalformedPacket")
+		reject()
 		if problem ~= Wire.Malformed and problem ~= Wire.OverCost then
 			Report.Count("DecoderError")
 			Report.Log(`a decoder failed:\n{problem}`)
@@ -653,6 +720,9 @@ end
 local function sendBatch()
 	if batch.Messages > 0 then
 		local remote = unreliable :: Link.Unreliable
+		sent.Packets += 1
+		sent.Bytes += batch.Size
+		sent.Messages += batch.Messages
 		remote:FireServer(Batch.Take(batch))
 	end
 end
@@ -672,7 +742,10 @@ local function send(paced: boolean)
 		return
 	end
 	flushing = true
-	Pace.Refill(pace, Link.Clock())
+	local startedAt = Link.Clock()
+	local packetsBefore = sent.Packets
+	noteQueue()
+	Pace.Refill(pace, startedAt)
 	local batched = batch.Messages > 0
 	sendBatch()
 	while outbox.Messages > 0 do
@@ -680,15 +753,19 @@ local function send(paced: boolean)
 		if not limits then
 			break
 		end
-		local messages = outbox.Messages
+		local before = outbox.Messages
 		local cost = outbox.Cost
 		local packet, references = Outbox.Take(outbox, limits, frameBytesLeft)
 		if not packet then
 			break
 		end
 		local size = buffer.len(packet)
+		local messages = before - outbox.Messages
 		frameBytesLeft -= size
-		Pace.Spend(pace, size, messages - outbox.Messages, cost - outbox.Cost)
+		sent.Packets += 1
+		sent.Bytes += size
+		sent.Messages += messages
+		Pace.Spend(pace, size, messages, cost - outbox.Cost)
 		if references then
 			remote:FireServer(packet, references)
 		else
@@ -699,6 +776,9 @@ local function send(paced: boolean)
 		-- It takes a turn at sending, after the queue has had one. The rest of what it costs
 		-- the server is not part of what is kept for the queue.
 		Pace.Spend(pace, 0, 0, 0)
+	end
+	if sent.Packets > packetsBefore then
+		Counters.Timed(flushes, Link.Clock() - startedAt)
 	end
 	flushing = false
 end
@@ -826,6 +906,39 @@ local function getState(): State
 	return state
 end
 
+local function counters(): Counters
+	noteQueue()
+	-- A listener that calls this holds a slot and has not yielded with it.
+	listenerSlots.Peak = math.max(listenerSlots.Peak, listenerSlots.Count)
+	return {
+		SentPackets = sent.Packets,
+		SentBytes = sent.Bytes,
+		SentMessages = sent.Messages,
+		ReceivedPackets = received.Packets,
+		ReceivedBytes = received.Bytes,
+		ReceivedMessages = received.Messages,
+		DroppedPackets = { MalformedPacket = malformedPackets },
+		DroppedMessages = {
+			NoListener = table.clone(noListener),
+			Overloaded = table.clone(overloaded),
+			QueueFull = table.clone(queueFull),
+			LateReply = table.clone(lateReply),
+		},
+		FailedListeners = table.clone(failedListeners),
+		QueuedBytes = Outbox.Bytes(outbox),
+		QueuedMessages = outbox.Messages,
+		PeakQueuedBytes = peakQueue.Bytes,
+		PeakQueuedMessages = peakQueue.Messages,
+		WaitingListeners = listenerSlots.Count,
+		PeakWaitingListeners = listenerSlots.Peak,
+		WaitingCalls = callCount,
+		PeakWaitingCalls = peakCallCount,
+		Flushes = flushes.Count,
+		FlushSeconds = flushes.Seconds,
+		PeakFlushSeconds = flushes.PeakSeconds,
+	}
+end
+
 local function noop() end
 
 -- Registers a listener for the message with this ID. Generated modules wrap this with the
@@ -835,10 +948,12 @@ local function on(id: number, listener: (...any) -> ()): () -> ()
 		return noop
 	end
 	local current = listeners[id] or Dispatch.Empty
+	local name = MESSAGES[id].Name
 	if #current >= LISTENERS_PER_EVENT then
-		error(`{MESSAGES[id].Name} already has {LISTENERS_PER_EVENT} listeners`, 3)
+		error(`{name} already has {LISTENERS_PER_EVENT} listeners`, 3)
 	end
-	local list, entry = Dispatch.Add(current, listener, `A listener for {MESSAGES[id].Name}`)
+	local list, entry =
+		Dispatch.Add(current, listener, `A listener for {name}`, name, failedListeners)
 	listeners[id] = list
 	return function()
 		entry.Connected = false
@@ -878,6 +993,7 @@ local function commit(id: number, frameEnd: number, cost: number): (boolean, Sen
 			outbox.Tail - outbox.Head + frameEnd > QUEUE_BYTES
 			or outbox.Messages >= QUEUE_MESSAGES
 		then
+			Counters.Add(queueFull, message.Name)
 			return false, "QueueFull"
 		end
 		Outbox.Push(outbox, SCRATCH, frameEnd, cost)
@@ -899,6 +1015,9 @@ local function commit(id: number, frameEnd: number, cost: number): (boolean, Sen
 		local packet = buffer.create(frameEnd)
 		buffer.copy(packet, 0, SCRATCH, 0, frameEnd)
 		local remote = unreliable :: Link.Unreliable
+		sent.Packets += 1
+		sent.Bytes += frameEnd
+		sent.Messages += 1
 		remote:FireServer(packet)
 	end
 	return true, nil
@@ -936,6 +1055,7 @@ local function callAsync(
 		return failure(reason :: SendError)
 	end
 	callCount += 1
+	peakCallCount = math.max(peakCallCount, callCount)
 	calls[call] = {
 		Id = id,
 		Thread = coroutine.running(),
@@ -951,6 +1071,7 @@ return table.freeze({
 	Flush = flush,
 	State = getState,
 	Error = ERROR,
+	Counters = counters,
 	On = on,
 	StateError = stateError,
 	Batch = batch,

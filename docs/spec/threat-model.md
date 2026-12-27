@@ -72,7 +72,9 @@ The game remains responsible for:
 - deciding what to do about a player who sends bad traffic
 
 Frit takes no action against players. It does not kick or ban, and it has no
-notion of a strike count. It reports what it rejected, and the game decides.
+notion of a strike count. It reports what it rejected, in its log and for each
+player with [`Network.PlayerCounters`](runtime.md#counters), and the game
+decides.
 
 ## Remaining risks
 

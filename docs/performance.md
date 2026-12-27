@@ -295,6 +295,11 @@ tool does not:
 - Decoding is charged against a budget for each player and for the server.
 - A listener's error is caught, reported once with its traceback and counted
   after that, and the number of listeners waiting on a yield is bounded.
+- What is sent, received and dropped is counted for
+  [`Network.Counters`](spec/runtime.md#counters): a few additions for each
+  packet and none for each message. Under Lune, with messages of two bytes, that
+  made sending and receiving 0 to 3% slower, where two runs of the same code
+  were up to 2% apart, and a frame with nothing to send took 50 ns longer.
 - The generated code is one module per namespace beside a shared runtime, not
   one file, so a call from one to the other cannot be inlined.
 
@@ -379,8 +384,6 @@ third more server time to send. It keeps baselines for reliable events only.
   for every message on the paths that were shortened above, so it would be an
   option that is off unless a project turns it on, and what it costs when on
   has not been measured.
-- A way to read the counters the runtime already keeps, which is part of the
-  observability work planned for 1.0.
 - The vector buffer functions, once they are live.
 - More sessions on live servers. Three for each tool were too few: servers
   running the same tool were up to 63% apart. A comparison needs enough sessions for the

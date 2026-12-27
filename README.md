@@ -76,6 +76,8 @@ The [guide](docs/guide.md) walks through a whole project, and the
 - Limits on what a client can send: a rate for each event, budgets for each
   player and bounded decoding. A malformed or oversized packet is rejected
   before any listener runs.
+- [Counters](docs/guide.md#see-what-is-sent-and-what-is-lost) on both sides of
+  what was sent, received, queued and dropped, and why.
 - A lockfile that keeps message IDs where they are when unrelated messages
   are added or removed.
 - Output that is byte-for-byte reproducible, split by namespace, and

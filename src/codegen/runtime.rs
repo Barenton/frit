@@ -11,9 +11,13 @@ const STRICT: &str = "--!strict\n";
 /// The line in a transport template that the generator replaces.
 const SHARED_LINE: &str = "local Shared = game:GetService(\"ReplicatedStorage\").Frit\n";
 
-const SHARED: [(&str, &str); 7] = [
+const SHARED: [(&str, &str); 8] = [
     ("Batch", include_str!("../../runtime/shared/Batch.luau")),
     ("Bucket", include_str!("../../runtime/shared/Bucket.luau")),
+    (
+        "Counters",
+        include_str!("../../runtime/shared/Counters.luau"),
+    ),
     (
         "Dispatch",
         include_str!("../../runtime/shared/Dispatch.luau"),

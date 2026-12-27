@@ -129,6 +129,57 @@ local function rate(context: Harness.Context)
 	Check.Equal(#slots, 5, "calls for an event limited to 5 a second")
 end
 
+local function checkFlushes(counted: any, what: string)
+	Check.Equal(counted.Flushes > 0, true, what)
+	Check.Equal(counted.PeakFlushSeconds > 0, true, `the longest of {what}`)
+	Check.Equal(counted.FlushSeconds >= counted.PeakFlushSeconds, true, `all of {what}`)
+	Check.Equal(counted.FlushSeconds < 5, true, `{what} in seconds`)
+end
+
+-- What one side counts as sent is what the other counts as received. Only reliable messages,
+-- because an unreliable one can be lost on the way.
+local function counters(context: Harness.Context)
+	local player = context.MainPlayer
+	local name = "Inventory.Equip"
+	local function read(): (any, any, any)
+		return Network.Counters(), Network.PlayerCounters(player), context.Main("counters", "Game")
+	end
+	local serverBefore, playerBefore, clientBefore = read()
+	local slots = 0
+	local disconnect = Inventory.Equip.On(function()
+		slots += 1
+	end)
+	context.Main("clear", "Dropped")
+	for slot = 1, 20 do
+		Inventory.Dropped.Fire(player, slot, Vector3.zero)
+	end
+	Check.Equal(context.Main("fireMany", "Game.Inventory.Equip", 8, 3), 8, "messages up")
+	local server: any, from: any, client: any
+	Harness.WaitFor("the messages of both sides", function()
+		server, from, client = read()
+		return client.ReceivedMessages - clientBefore.ReceivedMessages == 20
+			and from.ReceivedMessages - playerBefore.ReceivedMessages == 8
+	end)
+	disconnect()
+
+	for _, unit in { "Packets", "Bytes", "Messages" } do
+		local sent, received = `Sent{unit}`, `Received{unit}`
+		local down = client[received] - clientBefore[received]
+		local up = client[sent] - clientBefore[sent]
+		Check.Equal(server[sent] - serverBefore[sent], down, `{unit} to the client`)
+		Check.Equal(server[received] - serverBefore[received], up, `{unit} to the server`)
+		Check.Equal(from[received] - playerBefore[received], up, `{unit} from the player`)
+	end
+	-- The case before this one can have left the rate's bucket with less than it holds.
+	local limited = from.DroppedMessages.RateLimited[name]
+		- (playerBefore.DroppedMessages.RateLimited[name] or 0)
+	Check.Equal(slots + limited, 8, "messages heard and messages over the rate")
+	Check.Equal(limited >= 3, true, "more than the rate were sent")
+	Check.Equal(client.QueuedMessages, 0, "messages waiting on the client")
+	checkFlushes(server, "the server's flushes")
+	checkFlushes(client, "the client's flushes")
+end
+
 local function fireAll(context: Harness.Context)
 	-- The refused client never started, so what reaches it is seen on the remotes.
 	local other = context.Other
@@ -263,6 +314,7 @@ return function(context: Harness.Context)
 	case("automatic flushing sends a frame's messages as one packet", automaticFlush)
 	case("types and events from several namespaces", namespaces)
 	case("a rate in events per second", rate)
+	case("each side counts what the other sent", counters)
 	case("FireAll skips a player who was refused", fireAll)
 	case("a client that closes says so", clientCloses)
 	case("Destroy closes the server's instance", serverCloses)

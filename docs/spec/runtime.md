@@ -174,7 +174,7 @@ version is refused instead of being treated as malformed.
 One case is not an error. Unreliable packets are not ordered against reliable
 ones, so a client's first unreliable message can overtake its own Ready. The
 server discards unreliable packets from an `Accepted` session and counts them
-separately from malformed packets.
+as `EarlyUnreliable`, apart from malformed packets.
 
 ### Callbacks
 
@@ -466,12 +466,12 @@ drops the whole packet, and no listener runs for any part of it.
    client from saying Bye. An invalid one is charged against the packet
    budget.
 4. **Packet budget.** On the server, the call is charged against the player's
-   packet budget. A call over budget is dropped as `RateLimited`. In this and
+   packet budget. A call over budget is dropped as `PacketBudget`. In this and
    the player's other budgets, an unreliable packet cannot use what is
    [kept for reliable ones](#what-is-kept-for-reliable-packets).
 5. **Size.** The buffer's length must not exceed the packet limit for this
    remote and direction. On the server it is then charged against the player's
-   byte budget, and a packet over budget is dropped as `RateLimited`.
+   byte budget, and a packet over budget is dropped as `ByteBudget`.
 6. **Structure.** The receiver walks the frame headers without reading
    payloads. Every frame must be complete, carry an ID that this peer may send
    on this remote in the current state, and have a length within that
@@ -481,7 +481,7 @@ drops the whole packet, and no listener runs for any part of it.
    buffer.
 7. **Message budgets.** On the server, the frames are charged against the
    player's message budget. A packet over that budget is dropped as
-   `RateLimited`. Each frame is then charged against the player's rate for
+   `MessageBudget`. Each frame is then charged against the player's rate for
    that event, and a frame over its rate is marked not to be dispatched.
 8. **Decode.** Every frame is decoded, including those marked in step 7. Each
    read is checked against the frame's end first, and each value against its
@@ -491,7 +491,7 @@ drops the whole packet, and no listener runs for any part of it.
    the first frame is decoded, and the rest as it accumulates. A packet whose
    cost exceeds the per-packet limit is malformed. On the server the cost is also charged against the player's
    decode budget and the instance's, and a packet over either is dropped as
-   `RateLimited`.
+   `DecodeBudget` or `InstanceDecodeBudget`.
 9. **Dispatch.** Only when every frame has decoded are the unmarked messages
    handed to listeners, in frame order.
 
@@ -518,7 +518,7 @@ limits. It counts rejections per player and reason, and reports them through
 sampled diagnostics that never include payload contents: a summary of the
 counts at most once every 10 seconds, and once more when the instance closes.
 Every line Frit logs starts with the instance's scope name in brackets.
-How those counters are read is part of the observability work planned for 1.0.
+A game reads the same counts with [`Network.Counters`](#counters).
 
 ## Dispatch
 
@@ -660,7 +660,7 @@ The last four are the server's answer. The server does not answer a request
 it never saw as one: a packet refused whole, for a budget or for its shape,
 takes its requests with it. It also sends no reply once the player has left
 or the instance has closed, and a reply that finds the player's queue full is
-dropped and counted as `ReplyDropped`. Each of these ends at the caller as
+dropped and counted as `QueueFull`. Each of these ends at the caller as
 `Timeout`.
 
 `Timeout` therefore does not say whether the handler ran. A handler that is
@@ -750,7 +750,7 @@ full set of buckets.
 
 A client can send unreliable packets faster than the server takes them, and
 losing some of those is expected. They must not cost it reliable ones. So the
-server drops an unreliable packet as `RateLimited` when it would leave less
+server drops an unreliable packet, as over that budget, when it would leave less
 than half of what one of the player's buckets can hold: packets, bytes,
 messages or decode cost. Only reliable packets can use that half. The budgets
 themselves are no larger for it, and what reliable packets do not use still
@@ -801,7 +801,7 @@ Failures fall into four kinds, and each is reported in one way.
 | --- | --- | --- |
 | Programming error | Invalid argument, `Start` called twice | Throwing, with a traceback |
 | Refusal | `NotReady`, `QueueFull`, `Timeout` | A returned `false` and reason |
-| Peer error | `MalformedPacket`, `RateLimited`, `Overloaded`, `ProtocolMismatch` | Counters and sampled diagnostics. `OnPlayerRefused` for the handshake. |
+| Peer error | `MalformedPacket`, `ByteBudget`, `Overloaded`, `ProtocolMismatch` | [Counters](#counters) and sampled diagnostics. `OnPlayerRefused` for the handshake. |
 | Game refusal | "Not enough coins" | The game's own data. Frit has no part in it. |
 
 Peer errors never throw and never change another player's session.
@@ -809,6 +809,80 @@ Peer errors never throw and never change another player's session.
 After `Destroy`, sends return `Closed` and `On` returns a function that does
 nothing. Neither throws, because shutdown ordering between systems is not a
 bug.
+
+## Counters
+
+`Network.Counters()` returns what a side has counted since its root module was
+required. It can be called in any state, and a closed instance keeps its
+counts. Every call returns a new table of numbers. No call resets them: for what
+happened in a stretch of time, subtract what was read at its start.
+
+```luau
+local before = Network.Counters()
+task.wait(60)
+local after = Network.Counters()
+print((after.SentBytes - before.SentBytes) / 60, "bytes a second")
+```
+
+| Field | What it holds |
+| --- | --- |
+| `SentPackets`, `SentBytes`, `SentMessages` | What was handed to the engine. A packet for several players counts once for each of them. |
+| `ReceivedPackets`, `ReceivedBytes`, `ReceivedMessages` | The packets that passed every step of [receiving](#receiving) up to dispatch, and what they held. |
+| `DroppedPackets` | The packets that failed one, by reason: `MalformedPacket`, and on the server `EarlyUnreliable`, `PacketBudget`, `ByteBudget`, `MessageBudget`, `DecodeBudget` and `InstanceDecodeBudget`. |
+| `DroppedMessages` | The messages that were lost by themselves, by reason and then by name. |
+| `FailedListeners` | The errors of listeners and handlers, by the name of the message. |
+| `QueuedBytes`, `QueuedMessages` | What waits in the reliable queues. The server adds up those of all players. |
+| `PeakQueuedBytes`, `PeakQueuedMessages` | The most that has waited there at once. |
+| `WaitingListeners`, `PeakWaitingListeners` | The listeners and handlers [in flight](#overload), and the most there have been at once. One that calls `Counters` is among them. |
+| `WaitingCalls`, `PeakWaitingCalls` | On the client, the calls that wait for a reply, and the most there have been at once. |
+| `Flushes`, `FlushSeconds`, `PeakFlushSeconds` | The flushes that sent something, the time they took in all, and the longest one. |
+
+The reasons in `DroppedMessages` are:
+
+| Reason | Counts |
+| --- | --- |
+| `RateLimited` | On the server, a message over its `rate`. |
+| `NoListener` | An event that had no listener, or a request that had no handler. |
+| `Overloaded` | A listener or handler that was skipped for want of a slot, each time. |
+| `QueueFull` | A message that a full queue refused, once for each player it was for. The server also counts its replies here, under the name of the request. |
+| `LateReply` | On the client, a reply to a call that had already ended. |
+
+When a listener ends the session or the instance, the rest of its packet is
+[not dispatched](#dispatch). Those messages are not counted as dropped, apart
+from the ones over their `rate`.
+
+A name appears in one of these tables with its first count, so a lookup needs a
+default: `counters.DroppedMessages.RateLimited["Shop.Buy"] or 0`. A callback of
+`OnPlayerReady` or `OnPlayerRefused` that is skipped or fails is counted under
+the name of that function.
+
+The reasons are typed fields, so the type checker finds one that is misspelled
+or that the side does not have. It does not go through fields in a loop without
+a cast:
+
+```luau
+for reason, names in counters.DroppedMessages :: { [string]: { [string]: number } } do
+	for name, count in names do
+		print(reason, name, count)
+	end
+end
+```
+
+Bytes are the lengths of Frit's packets as `buffer.len` gives them. What crosses
+the network is another number, because the engine compresses a packet and adds
+its own framing. Frit's own packets, such as those of the
+[handshake](#handshake), are counted only when they are dropped. An instance
+that a message refers to is not in the bytes.
+
+On the server, `Network.PlayerCounters(player)` returns what came from one
+player: `ReceivedPackets`, `ReceivedBytes`, `ReceivedMessages`, `DroppedPackets`
+and, in `DroppedMessages`, `RateLimited` and `Overloaded`. It also has
+`QueuedBytes` and `QueuedMessages` for what waits for the player, and
+`WaitingListeners` for those the player's messages started. It returns nil for
+a player who has no session. When a player leaves, their counts stay in
+`Network.Counters()`.
+
+No counter holds anything from a payload.
 
 ## Cleanup
 

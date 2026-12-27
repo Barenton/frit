@@ -102,6 +102,7 @@ fn a_test_build_is_written_beside_the_game_modules() {
             "out/test/shared/Protocol.luau",
             "out/test/shared/Runtime/Batch.luau",
             "out/test/shared/Runtime/Bucket.luau",
+            "out/test/shared/Runtime/Counters.luau",
             "out/test/shared/Runtime/Dispatch.luau",
             "out/test/shared/Runtime/Outbox.luau",
             "out/test/shared/Runtime/Pace.luau",
@@ -162,6 +163,7 @@ fn build_writes_the_lockfile_then_the_modules_then_the_manifest() {
             "out/shared/Protocol.luau",
             "out/shared/Runtime/Batch.luau",
             "out/shared/Runtime/Bucket.luau",
+            "out/shared/Runtime/Counters.luau",
             "out/shared/Runtime/Dispatch.luau",
             "out/shared/Runtime/Outbox.luau",
             "out/shared/Runtime/Pace.luau",
@@ -192,6 +194,28 @@ fn build_writes_the_lockfile_then_the_modules_then_the_manifest() {
     assert!(manifest.contains("\"outputs\": [\n    \"out/client/Game.luau\",\n"));
     assert!(manifest.contains("    \"out/shared/Types/Game.luau\"\n  ]"));
     assert!(manifest.ends_with("}\n"));
+}
+
+#[test]
+fn a_namespace_cannot_shadow_what_the_root_modules_define() {
+    let fs = built(MAIN);
+    let roots = [
+        fs.text("out/server/init.luau").unwrap(),
+        fs.text("out/client/init.luau").unwrap(),
+    ]
+    .concat();
+    let members: Vec<&str> = roots
+        .lines()
+        .filter_map(|line| Some(line.strip_prefix('\t')?.split_once(" = transport.")?.0))
+        .collect();
+    assert!(members.contains(&"StartAsync") && members.contains(&"PlayerCounters"));
+
+    for name in members {
+        let schema = format!("namespace {name}\nevent E {{ from: client }}\n");
+        let checked = run(&project(&schema), "check");
+        assert_eq!(checked.code, 1, "{name}");
+        assert!(checked.err.contains("[E0309]"), "{name}: {}", checked.err);
+    }
 }
 
 #[test]

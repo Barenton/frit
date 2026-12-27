@@ -872,6 +872,8 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
                 "SendFailures",
                 "RefuseReason",
                 "Recipients",
+                "Counters",
+                "PlayerCounters",
             ],
             &[
                 "Start",
@@ -881,6 +883,8 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
                 "IsReady",
                 "Except",
                 "Error",
+                "Counters",
+                "PlayerCounters",
                 "OnPlayerReady",
                 "OnPlayerRefused",
             ],
@@ -892,6 +896,7 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
                 "ReadyError",
                 "SendError",
                 "RequestError",
+                "Counters",
             ],
             &[
                 "StartAsync",
@@ -900,6 +905,7 @@ pub fn root_module(schema: &Schema, side: Side) -> String {
                 "Flush",
                 "State",
                 "Error",
+                "Counters",
             ],
         ),
     };

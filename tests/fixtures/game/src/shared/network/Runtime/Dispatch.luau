@@ -3,6 +3,7 @@
 -- Starts listeners and callbacks, each in its own thread, and bounds how many can be
 -- waiting on a yield at once.
 
+local Counters = require(script.Parent.Counters)
 local Report = require(script.Parent.Report)
 
 export type Callback = (...any) -> ()
@@ -12,6 +13,10 @@ export type Entry = {
 	Connected: boolean,
 	Errors: number,
 	Name: string,
+	-- What it is called for, a message or a callback's function, and where its errors are
+	-- counted under that name.
+	Source: string,
+	Failures: Counters.Counts,
 }
 
 -- Lists are replaced, never changed, so a dispatch that holds one sees a fixed set.
@@ -20,6 +25,8 @@ export type List = { Entry }
 export type Slots = {
 	Count: number,
 	Limit: number,
+	-- The most there were when a job was left waiting.
+	Peak: number,
 	-- The threads of callbacks that have yielded, each with the other slots it holds, or
 	-- with these when it holds no other.
 	Waiting: { [thread]: Slots },
@@ -36,7 +43,14 @@ local idleThread: thread? = nil
 local idleJobThread: thread? = nil
 
 local function newSlots(limit: number, clock: () -> number): Slots
-	return { Count = 0, Limit = limit, Waiting = {}, SweptAt = -math.huge, Clock = clock }
+	return {
+		Count = 0,
+		Limit = limit,
+		Peak = 0,
+		Waiting = {},
+		SweptAt = -math.huge,
+		Clock = clock,
+	}
 end
 
 -- Gives back the slots of callbacks whose thread was closed while it waited. Nothing runs
@@ -61,8 +75,21 @@ local function reclaim(slots: Slots): boolean
 	return slots.Count < slots.Limit
 end
 
-local function add(list: List, callback: Callback, name: string): (List, Entry)
-	local entry: Entry = { Callback = callback, Connected = true, Errors = 0, Name = name }
+local function add(
+	list: List,
+	callback: Callback,
+	name: string,
+	source: string,
+	failures: Counters.Counts
+): (List, Entry)
+	local entry: Entry = {
+		Callback = callback,
+		Connected = true,
+		Errors = 0,
+		Name = name,
+		Source = source,
+		Failures = failures,
+	}
 	local nextList = table.clone(list)
 	table.insert(nextList, entry)
 	return table.freeze(nextList), entry
@@ -81,6 +108,7 @@ end
 -- Reports a callback's error: the first with its traceback, the rest as a count.
 local function failed(entry: Entry, problem: unknown)
 	entry.Errors += 1
+	Counters.Add(entry.Failures, entry.Source)
 	if entry.Errors == 1 then
 		Report.Log(`{entry.Name} failed:\n{problem}`)
 	else
@@ -175,6 +203,7 @@ local function work(job: () -> (), slots: Slots, playerSlots: Slots?): boolean
 		return true
 	end
 	slots.Waiting[thread] = playerSlots or slots
+	slots.Peak = math.max(slots.Peak, slots.Count)
 	if playerSlots then
 		playerSlots.Waiting[thread] = slots
 	end

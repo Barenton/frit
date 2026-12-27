@@ -234,6 +234,46 @@ local function runs(context: Harness.Context)
 	Check.Equal(Network.IsReady(context.MainPlayer), true, "the session is still ready")
 end
 
+local function add(counts: { [string]: number }, name: string?, count: number)
+	if name then
+		counts[name] = (counts[name] or 0) + count
+	end
+end
+
+-- `Network.Counters` has what the log has and nothing else, though the network is closed.
+local function checkCounters(totals: { [string]: number })
+	local packets: { [string]: number } = {}
+	local limited: { [string]: number } = {}
+	local unheard: { [string]: number } = {}
+	local replies: { [string]: number } = {}
+	for key, count in totals do
+		add(packets, string.match(key, "^(%a+) from %-?%d+$"), count)
+		add(limited, string.match(key, "^(.+) was over its rate$"), count)
+		add(unheard, string.match(key, "^(.+) had no %a+$"), count)
+		add(replies, string.match(key, "^(.+) found a full queue$"), count)
+	end
+
+	local counters = Network.Counters()
+	for reason, count in counters.DroppedPackets :: { [string]: number } do
+		Check.Equal(count, packets[reason] or 0, `packets dropped as {reason}`)
+		packets[reason] = nil
+	end
+	Check.Equal(next(packets), nil, "a reason that only the log has")
+	local dropped = counters.DroppedMessages
+	Check.Same(dropped.RateLimited, limited, "messages over their rate")
+	Check.Same(dropped.NoListener, unheard, "messages without a listener")
+	for name, count in replies do
+		-- A send that is refused says so to its caller, and only a reply is logged.
+		Check.Equal((dropped.QueueFull[name] or 0) >= count, true, `{name} to a full queue`)
+	end
+	local overloaded = 0
+	for _, count in dropped.Overloaded do
+		overloaded += count
+	end
+	Check.Equal(overloaded, totals.Overloaded, "callbacks skipped")
+	Check.Equal(counters.QueuedMessages, 0, "messages queued once closed")
+end
+
 -- Runs last, once the network has been destroyed and has printed the rest of its counts.
 local function summary(context: Harness.Context)
 	local totals = Harness.ReportTotals(context.Logs, "FritEdge")
@@ -246,7 +286,7 @@ local function summary(context: Harness.Context)
 			0
 		)
 	end
-	Check.Equal(totals[`RateLimited from {id}`], 1, "packets over the byte budget")
+	Check.Equal(totals[`ByteBudget from {id}`], 1, "packets over the byte budget")
 	Check.Equal(totals["Edge.Nothing was over its rate"], 10, "messages over their rate")
 	Check.Equal(totals["Edge.Counted had no listener"], 1, "messages without a listener")
 	Check.Equal(totals["A listener for Edge.Counted failed again"], 1, "repeated listener errors")
@@ -255,6 +295,7 @@ local function summary(context: Harness.Context)
 	Check.Equal(totals["Calls.Ping had no handler"], 2, "requests without a handler")
 	Check.Equal(totals["Calls.Slow was over its rate"], 3, "requests over their rate")
 	Check.Equal(totals.DecoderError, nil, "decoder errors")
+	checkCounters(totals)
 
 	for _, message in context.Logs do
 		if string.find(message, "a decoder failed", 1, true) then

@@ -111,8 +111,12 @@ allows compile at every optimization level, and that two of them arrive whole.
 while its packet has frames left, and `headless/link.luau` what the link does
 for players without clients: packets keep the instances they were sent with, an
 error in what receives one does not stop the others, and a player who left is
-let go. All ten run under [Lune](https://github.com/lune-org/lune), which
-`rokit.toml` pins:
+let go. `headless/counters.luau` holds `Network.Counters` against what the
+script counts itself: random traffic, every reason a packet or a message is
+dropped for, and what is left once players and both sides are gone.
+`headless/client.luau` plays the server, and sends the client each kind of
+packet it has to refuse. All twelve run under
+[Lune](https://github.com/lune-org/lune), which `rokit.toml` pins:
 
 ```sh
 sh tests/headless.sh

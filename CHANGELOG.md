@@ -6,6 +6,19 @@ change.
 
 ## Unreleased
 
+Generated code:
+
+- `Network.Counters()` returns what a side has sent, received and dropped, by
+  reason and by message, what waits in its queues, and how long its flushes
+  took. On the server, `Network.PlayerCounters(player)` returns what came from
+  one player ([runtime behavior](docs/spec/runtime.md#counters)). A namespace
+  can no longer be named `Counters` or `PlayerCounters`.
+- The server's log says which budget a packet was over: `PacketBudget`,
+  `ByteBudget`, `MessageBudget`, `DecodeBudget` or `InstanceDecodeBudget`, where
+  each was `RateLimited`. A reply that finds the queue full is logged with the
+  name of its request and no longer as `ReplyDropped`, and a message over its
+  `rate` is not logged when its whole packet is dropped.
+
 The compiler:
 
 - A file in an output directory that Rojo would give the name of a generated

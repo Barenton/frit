@@ -160,6 +160,10 @@ function steps.destroy(network: string)
 	NETWORKS[network].Destroy()
 end
 
+function steps.counters(network: string): any
+	return NETWORKS[network].Counters()
+end
+
 function steps.flush(network: string)
 	NETWORKS[network].Flush()
 end

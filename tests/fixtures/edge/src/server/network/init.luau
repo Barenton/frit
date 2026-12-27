@@ -9,6 +9,8 @@ export type MultiSendError = transport.MultiSendError
 export type SendFailures = transport.SendFailures
 export type RefuseReason = transport.RefuseReason
 export type Recipients = transport.Recipients
+export type Counters = transport.Counters
+export type PlayerCounters = transport.PlayerCounters
 
 return table.freeze({
 	Start = transport.Start,
@@ -18,6 +20,8 @@ return table.freeze({
 	IsReady = transport.IsReady,
 	Except = transport.Except,
 	Error = transport.Error,
+	Counters = transport.Counters,
+	PlayerCounters = transport.PlayerCounters,
 	OnPlayerReady = transport.OnPlayerReady,
 	OnPlayerRefused = transport.OnPlayerRefused,
 	AVeryLongNamespaceNameForFormatting = require(script.AVeryLongNamespaceNameForFormatting),

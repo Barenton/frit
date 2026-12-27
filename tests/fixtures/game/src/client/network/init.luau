@@ -8,6 +8,7 @@ export type StartError = transport.StartError
 export type ReadyError = transport.ReadyError
 export type SendError = transport.SendError
 export type RequestError = transport.RequestError
+export type Counters = transport.Counters
 
 return table.freeze({
 	StartAsync = transport.StartAsync,
@@ -16,6 +17,7 @@ return table.freeze({
 	Flush = transport.Flush,
 	State = transport.State,
 	Error = transport.Error,
+	Counters = transport.Counters,
 	Combat = require(script.Combat),
 	Inventory = require(script.Inventory),
 })

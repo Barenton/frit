@@ -299,6 +299,22 @@ The default rate and what the server takes from one player in a second, in
 packets, bytes and messages, are set under `[budgets]` in `frit.toml`. The
 [configuration reference](spec/project.md#configuration) lists them.
 
+## See what is sent and what is lost
+
+Both sides count what they send, receive and drop, and `Network.Counters()`
+returns the counts so far. On the server:
+
+```luau
+local counters = Network.Counters()
+print(counters.SentBytes, "bytes sent")
+print(counters.DroppedMessages.RateLimited["Inventory.Equip"] or 0, "over the rate")
+```
+
+`Network.PlayerCounters(player)` has what came from one player. On the client,
+`QueuedBytes` is what waits to be sent. The counts never start over, so for a
+minute of play subtract what they were when it began. The
+[reference](spec/runtime.md#counters) lists them all.
+
 ## When something does not work
 
 - `StartAsync` returns `Timeout`. The server did not call `Network.Start()`
@@ -310,7 +326,8 @@ packets, bytes and messages, are set under `[budgets]` in `frit.toml`. The
   `OnPlayerReady`.
 - A listener on the server is not called. The client is over a limit, or what
   it sent does not fit the schema. Frit logs a summary of what it rejected,
-  prefixed with the scope name, at most once every 10 seconds.
+  prefixed with the scope name, at most once every 10 seconds, and
+  `Network.Counters()` has the reasons.
 - `frit build --locked` or `frit verify` fails in CI. The committed lockfile
   or generated modules do not match the schema. Run `frit build` and commit
   the result.

@@ -1723,6 +1723,7 @@
     "src/shared/network/Protocol.luau",
     "src/shared/network/Runtime/Batch.luau",
     "src/shared/network/Runtime/Bucket.luau",
+    "src/shared/network/Runtime/Counters.luau",
     "src/shared/network/Runtime/Dispatch.luau",
     "src/shared/network/Runtime/Outbox.luau",
     "src/shared/network/Runtime/Pace.luau",

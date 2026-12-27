@@ -1,0 +1,64 @@
+// What the counters are tested with: a message for every way there is to send one, and one
+// that costs much to decode.
+namespace Tally
+
+struct Mark { on: bool }
+
+event Up {
+    from: client,
+    data: (n: u16),
+    rate: 1000/s,
+}
+
+event Seldom {
+    from: client,
+    data: (n: u16),
+    rate: 2/s,
+}
+
+event Marks {
+    from: client,
+    data: (marks: Mark[0..8000]),
+    rate: 1000/s,
+}
+
+event Drift {
+    from: client,
+    delivery: unreliable,
+    data: (n: u16),
+    rate: 1000/s,
+}
+
+event Drizzle {
+    from: client,
+    delivery: unreliable,
+    batch: true,
+    data: (n: u16),
+    rate: 1000/s,
+}
+
+request Ask {
+    from: client,
+    data: (n: u16),
+    returns: u16,
+    rate: 3/s,
+    timeout: 2s,
+}
+
+event Down {
+    from: server,
+    data: (n: u16),
+}
+
+event Fall {
+    from: server,
+    delivery: unreliable,
+    data: (n: u16),
+}
+
+event Rain {
+    from: server,
+    delivery: unreliable,
+    batch: true,
+    data: (n: u16),
+}

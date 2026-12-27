@@ -17,6 +17,9 @@ local Outbox = require(runtime.Outbox)
 local FRAME_HEADER = 4
 local MODEL_STEPS = 2000
 
+-- Where the callbacks of these cases have their errors counted.
+local failures: { [string]: number } = {}
+
 local function frame(id: number, payloadSize: number): buffer
 	local b = buffer.create(FRAME_HEADER + payloadSize)
 	buffer.writeu16(b, 0, id)
@@ -149,9 +152,13 @@ local function queueModel()
 	end
 end
 
+local function add(list: Dispatch.List, name: string, callback: Dispatch.Callback)
+	return Dispatch.Add(list, callback, name, "Units", failures)
+end
+
 local function lists()
-	local first, entry = Dispatch.Add(Dispatch.Empty, function() end, "one")
-	local second, other = Dispatch.Add(first, function() end, "two")
+	local first, entry = add(Dispatch.Empty, "one", function() end)
+	local second, other = add(first, "two", function() end)
 	Check.Equal(#Dispatch.Empty, 0, "the empty list")
 	Check.Equal(#first, 1, "a list is not changed by adding to it")
 	Check.Equal(#second, 2, "the new list")
@@ -165,17 +172,17 @@ end
 local function slots()
 	local seen: { string } = {}
 	local waiting: { thread } = {}
-	local _, quick = Dispatch.Add(Dispatch.Empty, function(...: any)
+	local _, quick = add(Dispatch.Empty, "quick", function(...: any)
 		table.insert(seen, table.concat({ ... }, ","))
-	end, "quick")
-	local _, slow = Dispatch.Add(Dispatch.Empty, function(tag: string)
+	end)
+	local _, slow = add(Dispatch.Empty, "slow", function(tag: string)
 		table.insert(waiting, coroutine.running())
 		local resumedWith = coroutine.yield()
 		table.insert(seen, `{tag}:{resumedWith}`)
-	end, "slow")
-	local _, broken = Dispatch.Add(Dispatch.Empty, function()
+	end)
+	local _, broken = add(Dispatch.Empty, "A test callback", function()
 		error("expected by the test")
-	end, "A test callback")
+	end)
 
 	local two = Dispatch.NewSlots(2, os.clock)
 	Check.Equal(Dispatch.Run(quick, two, "a", 1), true, "a callback that returns")
@@ -198,6 +205,7 @@ local function slots()
 	Check.Equal(Dispatch.Run(broken, two), true, "a callback that throws still started")
 	Check.Equal(Dispatch.Run(broken, two), true, "and starts again")
 	Check.Equal(broken.Errors, 2, "its errors are counted")
+	Check.Equal(failures.Units, 2, "and for what it was called")
 	Check.Equal(two.Count, 0, "slots after it threw")
 	Check.Equal(Dispatch.Run(quick, two, "d"), true, "the next callback")
 	Check.Equal(seen[4], "d", "ran")
@@ -217,9 +225,9 @@ local function slots()
 
 	-- The idle thread itself can be closed by code that kept it.
 	local idle: thread? = nil
-	local _, keeper = Dispatch.Add(Dispatch.Empty, function()
+	local _, keeper = add(Dispatch.Empty, "keeper", function()
 		idle = coroutine.running()
-	end, "keeper")
+	end)
 	Check.Equal(Dispatch.Run(keeper, two), true, "a callback that keeps its thread")
 	coroutine.close(idle :: thread)
 	Check.Equal(Dispatch.Run(quick, two, "f"), true, "a call after the idle thread closed")
@@ -301,6 +309,7 @@ local function jobs()
 	task.spawn(held)
 	Check.Equal(ran, 12, "the job that waited went on")
 	Check.Equal(all.Count + one.Count, 0, "slots after it")
+	Check.Equal(all.Peak, 1, "the most there were")
 	Check.Equal(next(all.Waiting) == nil and next(one.Waiting) == nil, true, "nothing is kept")
 
 	-- A job that is cancelled while it waits cannot give its slots back.

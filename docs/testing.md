@@ -73,6 +73,10 @@ many frames, has to move the clock too, or the client holds its messages back
 to stay inside
 [what the server takes](spec/runtime.md#batching-and-flushing).
 
+[`Counters`](spec/runtime.md#counters) works on both sides, so a test can check
+that nothing it sent was dropped. A flush takes no time there, since the clock
+stands still during a frame.
+
 ## What it is not
 
 - One server and one client. Players added with `Memory.AddPlayer` have no
