@@ -121,6 +121,7 @@ codes! {
     OutputStale = "E0706", "Generated output that is missing, changed or left over.";
     OutputPath = "E0707", "An output path that leaves the project root or goes through a symbolic link.";
     Io = "E0708", "A file that could not be read or written.";
+    ManifestUnreadable = "E0709", "A file to compare with that is not a manifest this compiler can read.";
 
     NoncanonicalLockfile = "W0601", "A lockfile that is valid but not in the form Frit writes.";
     UnusedImport = "W0301", "An import nothing is used from.";

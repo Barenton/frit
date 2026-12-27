@@ -1,10 +1,13 @@
 //! Damaged input. Each case takes the files of a fixture, damages one of them and builds.
 //! The compiler has to answer every one of them with a build or with diagnostics, and a
-//! build it accepts has to hold up: `verify` passes and a second build writes nothing.
+//! build it accepts has to hold up: `verify` passes, a second build writes nothing, and a
+//! comparison with the undamaged build finds a change in the protocol exactly when the
+//! fingerprint has changed.
 //!
 //! The damage comes from a fixed seed, so a failure names a case that can be run again.
 
 use frit::cli::{self, Parsed, Streams};
+use frit::diff::{self, Build};
 use frit::fs::MemoryFileSystem;
 
 const CONFIG: &str = "entry = \"network/main.frit\"
@@ -200,8 +203,19 @@ fn run(fs: &MemoryFileSystem, command: &str) -> Outcome {
     }
 }
 
+/// The build whose manifest is in a project. It is beside the entry file, wherever a damaged
+/// configuration says that is.
+fn written(fs: &MemoryFileSystem) -> Build {
+    let paths = fs.paths();
+    let path = paths
+        .iter()
+        .find(|path| path.ends_with("frit.manifest.json"));
+    let manifest = fs.text(path.expect("a build writes a manifest")).unwrap();
+    Build::read(manifest.as_bytes()).expect("a manifest can be read")
+}
+
 /// Builds the project with one file damaged. Returns whether the build was accepted.
-fn build_damaged(files: &[(&str, &str)], seed: u64) -> bool {
+fn build_damaged(files: &[(&str, &str)], undamaged: &Build, seed: u64) -> bool {
     let mut random = Random(seed);
     let target = random.below(files.len());
     let mut fs = MemoryFileSystem::new();
@@ -231,6 +245,16 @@ fn build_damaged(files: &[(&str, &str)], seed: u64) -> bool {
     let again = run(&fs, "build");
     assert_eq!(again.code, 0, "seed {seed}: {}", again.err);
     assert_eq!(fs.take_writes(), Vec::<String>::new(), "seed {seed}");
+
+    let damaged = written(&fs);
+    for (before, after) in [(undamaged, &damaged), (&damaged, undamaged)] {
+        assert_eq!(
+            diff::compare(before, after).contract.is_empty(),
+            before.fingerprint == after.fingerprint,
+            "seed {seed}: {}",
+            diff::describe(before, after)
+        );
+    }
     true
 }
 
@@ -256,8 +280,15 @@ fn cases() -> u64 {
 
 fn every_case_is_answered(files: &[(&str, &str)], first_seed: u64) {
     let cases = cases();
+    let undamaged = files
+        .iter()
+        .fold(MemoryFileSystem::new(), |fs, (path, contents)| {
+            fs.with(path, contents)
+        });
+    assert_eq!(run(&undamaged, "build").code, 0);
+    let undamaged = written(&undamaged);
     let accepted = (first_seed..first_seed + cases)
-        .filter(|&seed| build_damaged(files, seed))
+        .filter(|&seed| build_damaged(files, &undamaged, seed))
         .count() as u64;
     // Both outcomes have to be common, or the damage is testing only one of them.
     assert!(

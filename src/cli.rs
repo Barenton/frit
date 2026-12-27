@@ -1,11 +1,12 @@
 //! Command lines: what they mean and what each command does.
 
-use std::io::Write;
+use std::io::{self, Write};
 
-use crate::build::{self, read_text};
-use crate::config;
+use crate::build::{self, read_text, Compiled};
+use crate::config::{self, Config};
 use crate::conflict::Side;
 use crate::diagnostics::{self, has_errors, Code, Diagnostic, Style};
+use crate::diff;
 use crate::fs::{self, FileSystem};
 use crate::output::{self, Change};
 use crate::source::Sources;
@@ -28,9 +29,11 @@ Commands:
   check     Check the schema and the configuration without writing anything
   verify    Fail if the generated modules or the lockfile are out of date
   inspect   Print the compiled contract as JSON
+  diff      Print what changed since another build
 
 Options:
   --config <path>   Use this configuration instead of the nearest frit.toml
+  --against <path>  With diff: the manifest of the other build
   --locked          With build: fail instead of changing the lockfile
   --resolve <side>  With build: settle a merge conflict in the lockfile, keeping
                     every ID of `ours` or `theirs`
@@ -72,7 +75,7 @@ event Pong {
 }
 ";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Init,
     Build {
@@ -85,6 +88,10 @@ pub enum Command {
     Check,
     Verify,
     Inspect,
+    Diff {
+        /// The value of `--against`, as given.
+        against: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +114,7 @@ pub enum Parsed {
 pub fn parse_arguments(arguments: &[String]) -> Parsed {
     let mut command = None;
     let mut config = None;
+    let mut against = None;
     let mut locked = false;
     let mut resolve = None;
     let mut watch = false;
@@ -130,6 +138,10 @@ pub fn parse_arguments(arguments: &[String]) -> Parsed {
                 Some(path) => config = Some(path.clone()),
                 None => return Parsed::Invalid("`--config` needs a path".to_owned()),
             },
+            "--against" => match remaining.next() {
+                Some(path) => against = Some(path.clone()),
+                None => return Parsed::Invalid("`--against` needs a path".to_owned()),
+            },
             option if option.starts_with('-') => {
                 return Parsed::Invalid(format!("`{option}` is not an option"))
             }
@@ -138,6 +150,9 @@ pub fn parse_arguments(arguments: &[String]) -> Parsed {
         }
     }
 
+    if against.is_some() && command != Some("diff") {
+        return Parsed::Invalid("`--against` only applies to `diff`".to_owned());
+    }
     let command = match command {
         Some("init") => Command::Init,
         Some("build") if watch && locked => {
@@ -153,6 +168,14 @@ pub fn parse_arguments(arguments: &[String]) -> Parsed {
         Some("check") => Command::Check,
         Some("verify") => Command::Verify,
         Some("inspect") => Command::Inspect,
+        Some("diff") => match against {
+            Some(against) => Command::Diff { against },
+            None => {
+                return Parsed::Invalid(
+                    "`diff` needs `--against` and the manifest of another build".to_owned(),
+                )
+            }
+        },
         Some(other) => return Parsed::Invalid(format!("`{other}` is not a command")),
         None => return Parsed::Invalid("no command given".to_owned()),
     };
@@ -252,8 +275,8 @@ pub fn no_config(invocation: &Invocation, directory: &str, streams: &mut Streams
     EXIT_FAILED
 }
 
-/// Runs a command other than `init` in a project. `config_path` is the configuration file,
-/// relative to the project root that `fs` is anchored at.
+/// Runs a command other than `init` and `diff` in a project. `config_path` is the
+/// configuration file, relative to the project root that `fs` is anchored at.
 pub fn run(
     invocation: &Invocation,
     fs: &dyn FileSystem,
@@ -270,9 +293,66 @@ pub fn run(
         &mut diagnostics,
         streams,
     );
+    finish(invocation, done, diagnostics, &sources, streams)
+}
 
-    diagnostics::sort(&mut diagnostics, &sources);
-    report(invocation, &diagnostics, &sources, streams);
+/// Prints what changed since another build. `manifest` is what reading the file that
+/// `--against` names came to: its path is not relative to the project root.
+pub fn diff(
+    invocation: &Invocation,
+    fs: &dyn FileSystem,
+    config_path: &str,
+    manifest: io::Result<Vec<u8>>,
+    streams: &mut Streams,
+) -> u8 {
+    let Command::Diff { against } = &invocation.command else {
+        unreachable!("another command has nothing to compare with");
+    };
+    let mut sources = Sources::default();
+    let mut diagnostics = Vec::new();
+    let before = match manifest {
+        Ok(bytes) => diff::Build::read(&bytes).ok_or_else(|| {
+            Diagnostic::in_path(
+                Code::ManifestUnreadable,
+                against,
+                format!("`{against}` is not a manifest this compiler can read"),
+            )
+            .with_help("give the file `frit build` writes, or what `frit inspect` prints")
+        }),
+        Err(error) => Err(Diagnostic::in_path(
+            Code::Io,
+            against,
+            format!("cannot read `{against}`: {error}"),
+        )),
+    };
+    let compiled = compile(invocation, fs, config_path, &mut sources, &mut diagnostics);
+    let done = match (before, compiled) {
+        (Ok(before), Some((_, compiled))) => {
+            let after = diff::Build::read(compiled.manifest.as_bytes())
+                .expect("the compiler reads the manifests it writes");
+            let _ = streams
+                .out
+                .write_all(diff::describe(&before, &after).as_bytes());
+            true
+        }
+        (before, _) => {
+            diagnostics.extend(before.err());
+            false
+        }
+    };
+    finish(invocation, done, diagnostics, &sources, streams)
+}
+
+/// Prints the diagnostics and says how the command ended.
+fn finish(
+    invocation: &Invocation,
+    done: bool,
+    mut diagnostics: Vec<Diagnostic>,
+    sources: &Sources,
+    streams: &mut Streams,
+) -> u8 {
+    diagnostics::sort(&mut diagnostics, sources);
+    report(invocation, &diagnostics, sources, streams);
 
     if done && !has_errors(&diagnostics) {
         EXIT_OK
@@ -330,6 +410,45 @@ pub fn watch(
     }
 }
 
+/// The configuration and what the schema compiles to, which every command starts from.
+fn compile(
+    invocation: &Invocation,
+    fs: &dyn FileSystem,
+    config_path: &str,
+    sources: &mut Sources,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<(Config, Compiled)> {
+    let Some(text) = read_text(fs, config_path, diagnostics)? else {
+        diagnostics.push(
+            Diagnostic::in_path(
+                Code::ConfigNotFound,
+                config_path,
+                format!("`{config_path}` does not exist"),
+            )
+            .with_help("run `frit init` to create a project"),
+        );
+        return None;
+    };
+    let config = match config::parse(&text, config_path) {
+        Ok(config) => config,
+        Err(problems) => {
+            diagnostics.extend(problems);
+            return None;
+        }
+    };
+
+    let keep = match invocation.command {
+        Command::Build { resolve, .. } => resolve,
+        _ => None,
+    };
+    let compiled = build::compile(fs, &config, config_path, keep, sources, diagnostics)?;
+    if let Some(problem) = output::missing_lockfile(fs, &config, &compiled) {
+        diagnostics.push(problem);
+        return None;
+    }
+    Some((config, compiled))
+}
+
 /// Returns whether the command ran to its end. Problems are left in `diagnostics`.
 fn execute(
     invocation: &Invocation,
@@ -339,43 +458,14 @@ fn execute(
     diagnostics: &mut Vec<Diagnostic>,
     streams: &mut Streams,
 ) -> bool {
-    let Some(text) = read_text(fs, config_path, diagnostics) else {
-        return false;
-    };
-    let Some(text) = text else {
-        diagnostics.push(
-            Diagnostic::in_path(
-                Code::ConfigNotFound,
-                config_path,
-                format!("`{config_path}` does not exist"),
-            )
-            .with_help("run `frit init` to create a project"),
-        );
-        return false;
-    };
-    let config = match config::parse(&text, config_path) {
-        Ok(config) => config,
-        Err(problems) => {
-            diagnostics.extend(problems);
-            return false;
-        }
-    };
-
-    let keep = match invocation.command {
-        Command::Build { resolve, .. } => resolve,
-        _ => None,
-    };
-    let Some(compiled) = build::compile(fs, &config, config_path, keep, sources, diagnostics)
+    let Some((config, compiled)) = compile(invocation, fs, config_path, sources, diagnostics)
     else {
         return false;
     };
-    if let Some(problem) = output::missing_lockfile(fs, &config, &compiled) {
-        diagnostics.push(problem);
-        return false;
-    }
     match invocation.command {
         Command::Init => unreachable!("`init` runs without a project"),
         Command::Watch => unreachable!("`build --watch` runs builds"),
+        Command::Diff { .. } => unreachable!("`diff` is given a manifest"),
         Command::Check => true,
         Command::Inspect => {
             let _ = streams.out.write_all(compiled.manifest.as_bytes());
@@ -456,6 +546,13 @@ mod tests {
                 ..
             })
         ));
+        assert!(matches!(
+            parse("diff --against old.json"),
+            Parsed::Run(Invocation {
+                command: Command::Diff { against },
+                ..
+            }) if against == "old.json"
+        ));
         assert_eq!(parse("--help"), Parsed::Help);
         assert_eq!(parse("build -h"), Parsed::Help);
         assert_eq!(parse("-V"), Parsed::Version);
@@ -479,6 +576,10 @@ mod tests {
             "check --resolve ours",
             "build --watch --locked",
             "init --config a.toml",
+            "diff",
+            "diff --against",
+            "diff --against old.json --json",
+            "check --against old.json",
         ] {
             assert!(matches!(parse(line), Parsed::Invalid(_)), "{line}");
         }

@@ -103,6 +103,7 @@ with the name of a module, is deleted too.
 | `frit check` | Compiles the schema in memory and reports diagnostics. It never writes. |
 | `frit verify` | Fails if `frit build` would change anything: a generated module that is missing, different or left over, a lockfile that does not match the schema, or a manifest written by another compiler version. It never writes. |
 | `frit inspect` | Prints the manifest the schema compiles to on standard output. It never writes. |
+| `frit diff --against <manifest>` | Compiles the schema in memory and prints [what changed since another build](#comparing-builds), read from that build's manifest. It never writes. |
 
 Commands other than `init` use the nearest `frit.toml` in the working
 directory or above it, or the file named by `--config`.
@@ -125,6 +126,56 @@ error is a terminal. A successful command prints nothing else.
 | 0 | Success. Warnings do not change this. |
 | 1 | The schema, the configuration or the output has a problem. |
 | 2 | The command line is wrong. |
+
+### Comparing builds
+
+`frit diff` compares the manifest that the schema compiles to with the one
+that `--against` names, a path relative to the working directory. It says what
+the schema has that the other build did not, and the other way around:
+
+```text
+These change the fingerprint:
+  added event Shop.Sorted
+  removed event Shop.Dropped
+  changed event Shop.Equip
+    - argument slot: u8
+    + argument slot: u16
+  changed request Shop.List, through Shop.Item
+  changed struct Shop.Item
+    + tag: string(0..8)?
+
+These do not change the fingerprint:
+  changed event Shop.Equip
+    - rate: 5/s
+    + rate: 10/s
+```
+
+The first part is about what the [fingerprint](identity.md#fingerprint)
+covers, so a client of one of the two builds is refused by a server of the
+other. It lists messages, the types through which a message changed, the
+limits and the wire version. The second part is about what the fingerprint
+leaves out: the `rate`, `batch` and `timeout` of a message, and the `runtime`,
+`budgets` and `requests` tables.
+
+A line with `-` is the other build's and a line with `+` is the schema's.
+Types and settings are written as in the manifest, and the properties of a
+message as in a schema file. When arguments, fields or variants that both
+builds have come in another order, an `order` line lists them.
+
+- Messages are compared by name, so one with a new name is removed and added.
+- A type with a new name and the same fields is no difference. Neither is a
+  change to a type that no message uses, to a comment, or to which file
+  declares something.
+- The `timeout` of a request is the one in effect, as in the manifest. Where it
+  is the project's in both builds, a change to it is one line under `requests`.
+- Two compiler versions can compute different fingerprints for the same
+  schema. When nothing else explains the difference, the two fingerprints are
+  shown with the versions they are from.
+
+Nothing is printed when there is no difference, and the exit code is 0 either
+way. The text is for people and can change between releases: a tool can read
+both manifests instead. A manifest that a shell saved as UTF-16 or with a byte
+order mark, as Windows PowerShell does, is read too.
 
 ## Generated files
 

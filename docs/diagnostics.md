@@ -104,6 +104,7 @@ meaning between releases, and a retired code is not reused. The
 | `E0706` | Generated output that is missing, changed or left over. |
 | `E0707` | An output path that leaves the project root or goes through a symbolic link. |
 | `E0708` | A file that could not be read or written. |
+| `E0709` | A file to compare with that is not a manifest this compiler can read. |
 
 ## Warnings
 

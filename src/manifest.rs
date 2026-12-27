@@ -211,6 +211,16 @@ pub fn compiler(text: &str) -> Option<String> {
     value.get("compiler")?.as_str().map(str::to_owned)
 }
 
+/// Gives a decimal the point that the language needs where it is too large for an integer: a
+/// number without one has to fit 64 bits.
+pub fn pointed(decimal: &str) -> String {
+    if decimal.contains('.') || decimal.parse::<i64>().is_ok() {
+        decimal.to_owned()
+    } else {
+        format!("{decimal}.0")
+    }
+}
+
 fn fields(schema: &Schema, fields: &[Field]) -> Vec<Value> {
     fields
         .iter()
@@ -235,17 +245,10 @@ pub fn type_text(schema: &Schema, ty: &Type) -> String {
             }
             // The shortest decimal that reads back as the same value, at the type's precision.
             let end = |value: f64| {
-                let text = match kind {
+                pointed(&match kind {
                     FloatKind::F32 => (value as f32).to_string(),
                     FloatKind::F64 => value.to_string(),
-                };
-                // The language reads a number without a point as an integer, which has to
-                // fit 64 bits.
-                if text.contains('.') || text.parse::<i64>().is_ok() {
-                    text
-                } else {
-                    format!("{text}.0")
-                }
+                })
             };
             format!("{}({}..{})", kind.name(), end(*min), end(*max))
         }

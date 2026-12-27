@@ -197,6 +197,22 @@ frit build --locked    # build, but fail if the lockfile would change
 
 `frit check --json` prints the schema's problems in a form a tool can read.
 
+## See what a change does to the protocol
+
+A field added to one struct changes every message that uses it. `frit diff`
+[lists what changed](spec/project.md#comparing-builds) since another build,
+given that build's manifest:
+
+```sh
+git show main:network/frit.manifest.json > before.json
+frit diff --against before.json
+```
+
+It prints nothing when both sides still agree on everything and no rate or
+budget changed, which is what to expect after moving declarations to another
+file or renaming a type. In a project that does not commit its manifest, run
+`frit inspect > before.json` before making the change.
+
 ## Test code that uses Frit
 
 Keep the rules in functions and let the listener only call them. `purchase`

@@ -4,7 +4,7 @@
 //! them with `syntax`, `resolve` builds the `model`, `layout` computes sizes and checks the
 //! limits, `lockfile` assigns message IDs, `fingerprint` identifies the protocol, `codegen`
 //! renders the modules and `output` writes what changed. `build` runs them, and `cli` turns
-//! command lines into builds.
+//! command lines into builds. `diff` compares the manifests of two builds.
 
 pub mod buckets;
 pub mod build;
@@ -13,6 +13,7 @@ pub mod codegen;
 pub mod config;
 pub mod conflict;
 pub mod diagnostics;
+pub mod diff;
 pub mod fingerprint;
 pub mod fs;
 pub mod layout;

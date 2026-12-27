@@ -61,6 +61,11 @@ fn main() -> ExitCode {
     };
 
     let fs = DiskFileSystem::new(root);
+    if let Command::Diff { against } = &invocation.command {
+        let manifest = std::fs::read(working_directory.join(against));
+        let code = cli::diff(&invocation, &fs, &config_name, manifest, &mut streams);
+        return ExitCode::from(code);
+    }
     if invocation.command == Command::Watch {
         let mut wait = || {
             std::thread::sleep(WATCH_INTERVAL);

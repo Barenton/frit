@@ -85,8 +85,8 @@ The [guide](docs/guide.md) walks through a whole project, and the
   and Selene and type checks under both of Luau's solvers.
 - A [test build](docs/testing.md) that runs the generated server and client
   against each other outside Roblox.
-- The `init`, `build` (with `--locked` and `--watch`), `check`, `verify` and
-  `inspect` commands.
+- The `init`, `build` (with `--locked` and `--watch`), `check`, `verify`,
+  `inspect` and `diff` commands.
 
 Coming from Zap, read [moving from Zap](docs/migrating-from-zap.md), which
 maps one onto the other and lists what Frit leaves out on purpose.

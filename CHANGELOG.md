@@ -30,6 +30,11 @@ The compiler:
   Frit's only by case, such as `runtime/` for `Runtime/`, is refused with
   `E0705` unless it holds nothing but Frit's modules. They used to be written
   there, under a name that the generated code does not look for.
+- `frit diff --against <manifest>` prints what changed since another build:
+  messages added, removed and changed, the types that changed them, and
+  limits, apart from what does not change the fingerprint, such as rates and
+  budgets ([comparing builds](docs/spec/project.md#comparing-builds)). It reads
+  the manifests of every release so far.
 
 ## v0.3.2
 

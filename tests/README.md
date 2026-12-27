@@ -1,15 +1,17 @@
 # Tests
 
 `cargo test` runs the compiler's tests: the unit tests beside each stage, the
-commands against an in-memory file system (`commands.rs`), the fixture
-projects (`fixture.rs`), the specification's identity example
-(`identity.rs`), the schema examples in the README, the guide and the recipes
-(`docs.rs`), a few thousand builds of fixtures with one file damaged
+commands against an in-memory file system (`commands.rs`, and `diff.rs` for
+`frit diff`), the fixture projects (`fixture.rs`), the specification's identity
+example (`identity.rs`), the schema examples in the README, the guide and the
+recipes (`docs.rs`), a few thousand builds of fixtures with one file damaged
 (`mutation.rs`) and two hundred schemas of generated shapes (`shapes.rs`).
 None of them run Luau.
 
 `mutation.rs` damages each of two fixtures 4,000 times from fixed seeds, in
-memory, which is most of the time `cargo test` takes. `FRIT_MUTATION_CASES`
+memory, which is most of the time `cargo test` takes. It also compares each
+build that succeeds with the undamaged one, and `frit diff` has to find a
+change in the protocol exactly when the fingerprint changed. `FRIT_MUTATION_CASES`
 runs the first so many seeds instead. CI sets it to 500 on Windows, where the
 cases take longest, and runs all of them on Linux and macOS.
 
