@@ -73,7 +73,7 @@ examples() {
 	fi
 }
 examples docs/guide.md 5
-examples docs/recipes.md 5
+examples docs/recipes.md 6
 
 # The pinned tools only run from inside the repository.
 quickstart="$(pwd)/target/quickstart"
@@ -94,9 +94,9 @@ example docs/guide.md 4 >"$quickstart/src/client/Main.client.luau"
 (cd "$quickstart" && "$frit" init && "$frit" build)
 check "$quickstart" src
 
-# The recipes, in the guide's project layout with the recipes' schema. Their Luau examples
-# are the server's answer, the client's side of it, and three more for the server, which
-# call a few functions a game would have.
+# The recipes, in the guide's project layout with the recipes' schema. The second and the
+# fifth of their Luau examples are the client's. The others are the server's, and call a few
+# functions a game would have.
 recipes="$(pwd)/target/recipes"
 rm -rf "$recipes"
 mkdir -p "$recipes/network" "$recipes/src/server" "$recipes/src/client"
@@ -116,13 +116,14 @@ awk '/^```text$/ { inside = 1; next } /^```$/ { inside = 0 } inside' docs/recipe
 	example docs/recipes.md 1
 	example docs/recipes.md 3
 	example docs/recipes.md 4
-	example docs/recipes.md 5
+	example docs/recipes.md 6
 } >"$recipes/src/server/Main.server.luau"
 {
 	echo 'local Players = game:GetService("Players")'
 	echo 'local Network = require(Players.LocalPlayer.PlayerScripts.Client.network)'
 	example docs/recipes.md 2
-	echo 'print(buyAsync(1))'
+	example docs/recipes.md 5
+	echo 'print(buyAsync(1), saveLayoutAsync({}))'
 } >"$recipes/src/client/Main.client.luau"
 (cd "$recipes" && "$frit" build)
 check "$recipes" src

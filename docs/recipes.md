@@ -125,6 +125,48 @@ rejects a schema whose largest message does not. Sixty of these entities is
 packet and starts another. With the second, the game decides which entities
 go together, which matters when a client should apply them as one step.
 
+## Send a lot without holding up the rest
+
+What a client sends reliably leaves in order and within the player's byte
+budget: by default 24 KB at once, then 32 KB a second. Something larger, such as
+the layout of a shop the player has built, holds up everything fired after it.
+Send it in parts, each with a request, and the next part once the last one was
+answered:
+
+```text
+struct Placed {
+    item: u16,
+    position: Vector3,
+}
+
+request SaveLayout {
+    from: client,
+    data: (first: u16, items: Placed[1..200]),
+}
+```
+
+```luau
+local PART = 200
+
+local function saveLayoutAsync(placed: { { item: number, position: Vector3 } }): boolean
+	for first = 1, #placed, PART do
+		local last = math.min(first + PART - 1, #placed)
+		local part = table.move(placed, first, last, 1, {})
+		local result = Network.Shop.SaveLayout.CallAsync(first, part)
+		if not result.Ok then
+			return false
+		end
+	end
+	return true
+end
+```
+
+Only one part is in the queue at a time, so what is fired meanwhile waits for
+less than a tenth of a second: 200 of these items are 2.8 KB. Larger parts take
+fewer round trips and hold up the rest for longer. On the server the handler
+puts each part in its place, and it still has to decide how many items a player
+may save.
+
 ## Give each system its own namespace
 
 A module that deals with one part of the game can require that namespace's
