@@ -22,6 +22,7 @@ pub mod manifest;
 pub mod model;
 pub mod output;
 pub mod resolve;
+pub mod rojo;
 pub mod source;
 pub mod syntax;
 pub mod watch;

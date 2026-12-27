@@ -80,9 +80,14 @@ A module in an output directory that starts with the header Frit writes is
 Frit's, whether or not a manifest lists it. The build replaces it, or deletes
 it when the schema no longer generates it. Any other file there is left alone,
 and is an error when it is in the way: at the path of a generated module, or
-where Rojo would give it and a module the same name, such as a hand-written
-file in `Shop/` beside `Shop.luau`. A directory that a build empties, or an
-empty one with the name of a module, is deleted too.
+where Rojo would give it and a module the same name. `Shop.server.luau`,
+`Shop.json` and a hand-written file in `Shop/` are in the way of `Shop.luau`.
+`Shop.spec.luau`, `Shop.meta.json` and an `init` script beside Frit's modules
+are not. These are the names Rojo gives by default: Frit does not read Rojo's
+project files, so neither `syncRules` nor the `name` in one counts. In the
+[test build](#test-build) only a directory or a `.lua` file with a module's
+name is in the way. A directory that a build empties, or an empty one with the
+name of a module, is deleted too.
 
 ## Commands
 

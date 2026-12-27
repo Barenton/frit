@@ -4,6 +4,16 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
+## Unreleased
+
+The compiler:
+
+- A file in an output directory that Rojo would give the name of a generated
+  module, such as `Shop.server.luau` or `Shop.json` beside `Shop.luau`, is now
+  refused with `E0705`, as `Shop.lua` and a directory `Shop` already were.
+  `frit build` and `frit verify` used to pass, and a `require` of the module
+  could then find the other file.
+
 ## v0.3.2
 
 Fixes to `v0.3.1`. The generated modules change for every schema, so run

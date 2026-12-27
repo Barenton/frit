@@ -494,15 +494,112 @@ fn an_empty_directory_with_a_modules_name_is_left_over() {
 
 #[test]
 fn a_file_that_takes_a_modules_name_is_a_collision() {
-    let split = "out/server/Game/Notes.luau";
-    let beside = "out/server/Game.luau";
-    for (path, schema) in [(split, events(64)), (beside, events(65))] {
-        let fs = project(&schema).with(path, "-- Mine.\n");
+    // A namespace of 64 events is one module, and one of 65 is a directory of them.
+    for (events_in_game, path, taken) in [
+        (64, "out/server/Game/Notes.luau", "out/server/Game.luau"),
+        (64, "out/server/Game.lua", "out/server/Game.luau"),
+        (64, "out/server/Game.server.luau", "out/server/Game.luau"),
+        (64, "out/client/Game.client.lua", "out/client/Game.luau"),
+        (64, "out/server/Game.json", "out/server/Game.luau"),
+        (64, "out/server/Game.model.json", "out/server/Game.luau"),
+        (64, "out/server/Game.txt", "out/server/Game.luau"),
+        (64, "out/server/Game.rbxm", "out/server/Game.luau"),
+        (64, "out/shared/Runtime.server.luau", "out/shared/Runtime"),
+        (64, "out/server/Game/init.luau", "out/server/Game.luau"),
+        (65, "out/server/Game.luau", "out/server/Game"),
+        (65, "out/server/Game.server.luau", "out/server/Game"),
+        (
+            65,
+            "out/server/Game/Part0.toml",
+            "out/server/Game/Part0.luau",
+        ),
+        (
+            65,
+            "out/shared/Messages/Game.csv",
+            "out/shared/Messages/Game",
+        ),
+    ] {
+        let fs = project(&events(events_in_game)).with(path, "-- Mine.\n");
         let outcome = run(&fs, "build");
         assert_eq!(outcome.code, 1, "{path}");
-        assert!(outcome.err.contains("error[E0705]"), "{path}");
+        // What is in the way is the directory these two are in.
+        let node = ["/Notes.luau", "/init.luau"]
+            .iter()
+            .find_map(|file| path.strip_suffix(file))
+            .unwrap_or(path);
+        let expected =
+            format!("error[E0705]: `{node}` would have the same name in the place as `{taken}`");
+        assert!(outcome.err.contains(&expected), "{path}: {}", outcome.err);
+        assert_eq!(outcome.err.matches("error[").count(), 1, "{path}");
         assert_eq!(fs.take_writes(), Vec::<String>::new(), "{path}");
+
+        // It is found as well when it appears beside a build that is up to date.
+        let fs = built(&events(events_in_game));
+        fs.write(path, b"-- Mine.\n").unwrap();
+        for command in ["verify", "build --locked"] {
+            let outcome = run(&fs, command);
+            assert_eq!(outcome.code, 1, "{path}");
+            assert!(outcome.err.contains(&expected), "{path}: {}", outcome.err);
+        }
     }
+
+    let fs = project(MAIN).with_symlink("out/server/Game");
+    let outcome = run(&fs, "build");
+    assert_eq!(outcome.code, 1);
+    assert!(outcome
+        .err
+        .contains("error[E0705]: `out/server/Game` would"));
+}
+
+#[test]
+fn only_a_module_or_a_directory_is_in_the_way_of_a_test_build() {
+    let config = CONFIG.replace("client = ", "test = \"out/test\"\nclient = ");
+    for (path, code) in [
+        ("out/test/Memory.lua", 1),
+        ("out/test/Memory/init.luau", 1),
+        ("out/test/Memory.server.luau", 0),
+        ("out/test/server.json", 0),
+    ] {
+        let fs = MemoryFileSystem::new()
+            .with("frit.toml", &config)
+            .with("net/main.frit", MAIN)
+            .with(path, "-- Mine.\n");
+        let outcome = run(&fs, "build");
+        assert_eq!(outcome.code, code, "{path}: {}", outcome.err);
+        let errors = outcome.err.matches("error[E0705]").count();
+        assert_eq!(errors, code as usize, "{path}");
+    }
+}
+
+#[test]
+fn a_file_with_a_name_of_its_own_can_stand_beside_the_modules() {
+    let mut fs = built(&events(65));
+    for path in [
+        "out/server/Game.meta.json",
+        "out/server/Game.spec.luau",
+        "out/server/Game.md",
+        "out/server/game.server.luau",
+        "out/server/Shop.server.luau",
+        "out/server/Shop/init.luau",
+        "out/server/init.server.luau",
+        "out/server/init.meta.json",
+        "out/server/init.json",
+        "out/server/init/Notes.luau",
+        "out/server/Game/Notes.luau",
+        "out/server/Game/init.client.lua",
+        "out/server/Game/init.meta.json",
+        "out/shared/Game.luau",
+        "out/shared/Runtime/init.luau",
+        "out/shared/Types/init.luau",
+        "out/server.server.luau",
+    ] {
+        fs = fs.with(path, "-- Mine.\n");
+    }
+    for command in ["verify", "build --locked"] {
+        let outcome = run(&fs, command);
+        assert_eq!((outcome.code, outcome.err.as_str()), (0, ""), "{command}");
+    }
+    assert_eq!(fs.take_writes(), Vec::<String>::new());
 }
 
 #[test]
