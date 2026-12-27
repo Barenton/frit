@@ -23,6 +23,11 @@ Generated code:
   24 KB, or 180 messages, takes longer to arrive than it did.
 - Several packets in one flush are each counted against the packet budget,
   where they counted as one.
+- A type or a request's `returns` with many fields and an array nested very
+  deep, such as 128 fields and 24 levels, generated a decoder with more locals
+  or registers than Luau allows, and the module did not compile. Such a field
+  is now read in a function of its own. The code of schemas far from those
+  limits stays as it is.
 
 ## v0.3.1
 

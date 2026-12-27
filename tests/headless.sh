@@ -21,6 +21,7 @@ lune run run.luau
 lune run allowance.luau
 lune run wide.luau
 lune run dead.luau
+lune run deep.luau
 lune run reentry.luau
 lune run link.luau
 lune run frames.luau 60 destroy

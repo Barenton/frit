@@ -153,7 +153,7 @@ cp -r tests/headless/. "$headless"
 	for solver in false true; do
 		echo "$headless, new solver: $solver"
 		luau-lsp analyze "--flag:LuauSolverV2=$solver" --definitions "$definitions" \
-			--no-strict-dm-types net run.luau wide.luau dead.luau reentry.luau
+			--no-strict-dm-types net run.luau wide.luau dead.luau deep.luau reentry.luau
 	done
 	(
 		cd pacing

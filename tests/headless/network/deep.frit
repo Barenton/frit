@@ -1,0 +1,88 @@
+// Tables with an array nested nearly as deep as the compiler allows, most of them with as
+// many fields as a table can have. Reading all of one takes more locals or registers than a
+// Luau function has.
+namespace Deep
+
+// Reading one of these fields takes four locals.
+struct Points {
+    a1: Vector3, a2: Vector3, a3: Vector3, a4: Vector3, a5: Vector3, a6: Vector3,
+    a7: Vector3, a8: Vector3, a9: Vector3, a10: Vector3, a11: Vector3, a12: Vector3,
+    a13: Vector3, a14: Vector3, a15: Vector3, a16: Vector3, a17: Vector3, a18: Vector3,
+    a19: Vector3, a20: Vector3, a21: Vector3, a22: Vector3, a23: Vector3, a24: Vector3,
+    a25: Vector3, a26: Vector3, a27: Vector3, a28: Vector3, a29: Vector3, a30: Vector3,
+    deep: u8[0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1],
+    after: u8,
+}
+
+union Choice {
+    Many {
+        a1: u8, a2: u8, a3: u8, a4: u8, a5: u8, a6: u8, a7: u8, a8: u8, a9: u8, a10: u8,
+        a11: u8, a12: u8, a13: u8, a14: u8, a15: u8, a16: u8, a17: u8, a18: u8, a19: u8,
+        a20: u8, a21: u8, a22: u8, a23: u8, a24: u8, a25: u8, a26: u8, a27: u8, a28: u8,
+        a29: u8, a30: u8, a31: u8, a32: u8, a33: u8, a34: u8, a35: u8, a36: u8, a37: u8,
+        a38: u8, a39: u8, a40: u8, a41: u8, a42: u8, a43: u8, a44: u8, a45: u8, a46: u8,
+        a47: u8, a48: u8, a49: u8, a50: u8, a51: u8, a52: u8, a53: u8, a54: u8, a55: u8,
+        a56: u8, a57: u8, a58: u8, a59: u8, a60: u8, a61: u8, a62: u8, a63: u8, a64: u8,
+        a65: u8, a66: u8, a67: u8, a68: u8, a69: u8, a70: u8, a71: u8, a72: u8, a73: u8,
+        a74: u8, a75: u8, a76: u8, a77: u8, a78: u8, a79: u8, a80: u8, a81: u8, a82: u8,
+        a83: u8, a84: u8, a85: u8, a86: u8, a87: u8, a88: u8, a89: u8, a90: u8, a91: u8,
+        a92: u8, a93: u8, a94: u8, a95: u8, a96: u8, a97: u8, a98: u8, a99: u8,
+        a100: u8, a101: u8, a102: u8, a103: u8, a104: u8, a105: u8, a106: u8, a107: u8,
+        a108: u8, a109: u8, a110: u8, a111: u8, a112: u8, a113: u8, a114: u8, a115: u8,
+        a116: u8, a117: u8, a118: u8, a119: u8, a120: u8, a121: u8, a122: u8, a123: u8,
+        a124: u8, a125: u8, a126: u8,
+        deep: u8[0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1],
+        after: u8,
+    },
+    None,
+}
+
+event Chosen { from: client, data: (choice: Choice) }
+event Placed { from: client, data: (points: Points) }
+request Fetch {
+    from: client,
+    data: (number: u8),
+    returns: (
+        a1: u8, a2: u8, a3: u8, a4: u8, a5: u8, a6: u8, a7: u8, a8: u8, a9: u8, a10: u8,
+        a11: u8, a12: u8, a13: u8, a14: u8, a15: u8, a16: u8, a17: u8, a18: u8, a19: u8,
+        a20: u8, a21: u8, a22: u8, a23: u8, a24: u8, a25: u8, a26: u8, a27: u8, a28: u8,
+        a29: u8, a30: u8, a31: u8, a32: u8, a33: u8, a34: u8, a35: u8, a36: u8, a37: u8,
+        a38: u8, a39: u8, a40: u8, a41: u8, a42: u8, a43: u8, a44: u8, a45: u8, a46: u8,
+        a47: u8, a48: u8, a49: u8, a50: u8, a51: u8, a52: u8, a53: u8, a54: u8, a55: u8,
+        a56: u8, a57: u8, a58: u8, a59: u8, a60: u8, a61: u8, a62: u8, a63: u8, a64: u8,
+        a65: u8, a66: u8, a67: u8, a68: u8, a69: u8, a70: u8, a71: u8, a72: u8, a73: u8,
+        a74: u8, a75: u8, a76: u8, a77: u8, a78: u8, a79: u8, a80: u8, a81: u8, a82: u8,
+        a83: u8, a84: u8, a85: u8, a86: u8, a87: u8, a88: u8, a89: u8, a90: u8, a91: u8,
+        a92: u8, a93: u8, a94: u8, a95: u8, a96: u8, a97: u8, a98: u8, a99: u8,
+        a100: u8, a101: u8, a102: u8, a103: u8, a104: u8, a105: u8, a106: u8, a107: u8,
+        a108: u8, a109: u8, a110: u8, a111: u8, a112: u8, a113: u8, a114: u8, a115: u8,
+        a116: u8, a117: u8, a118: u8, a119: u8, a120: u8, a121: u8, a122: u8, a123: u8,
+        a124: u8, a125: u8, a126: u8,
+        deep: u8[0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1],
+        after: u8,
+    ),
+}
+
+// Not as deep, but still more than one function can read.
+request FetchNear {
+    from: client,
+    data: (number: u8),
+    returns: (
+        a1: u8, a2: u8, a3: u8, a4: u8, a5: u8, a6: u8, a7: u8, a8: u8, a9: u8, a10: u8,
+        a11: u8, a12: u8, a13: u8, a14: u8, a15: u8, a16: u8, a17: u8, a18: u8, a19: u8,
+        a20: u8, a21: u8, a22: u8, a23: u8, a24: u8, a25: u8, a26: u8, a27: u8, a28: u8,
+        a29: u8, a30: u8, a31: u8, a32: u8, a33: u8, a34: u8, a35: u8, a36: u8, a37: u8,
+        a38: u8, a39: u8, a40: u8, a41: u8, a42: u8, a43: u8, a44: u8, a45: u8, a46: u8,
+        a47: u8, a48: u8, a49: u8, a50: u8, a51: u8, a52: u8, a53: u8, a54: u8, a55: u8,
+        a56: u8, a57: u8, a58: u8, a59: u8, a60: u8, a61: u8, a62: u8, a63: u8, a64: u8,
+        a65: u8, a66: u8, a67: u8, a68: u8, a69: u8, a70: u8, a71: u8, a72: u8, a73: u8,
+        a74: u8, a75: u8, a76: u8, a77: u8, a78: u8, a79: u8, a80: u8, a81: u8, a82: u8,
+        a83: u8, a84: u8, a85: u8, a86: u8, a87: u8, a88: u8, a89: u8, a90: u8, a91: u8,
+        a92: u8, a93: u8, a94: u8, a95: u8, a96: u8, a97: u8, a98: u8, a99: u8,
+        a100: u8, a101: u8, a102: u8, a103: u8, a104: u8, a105: u8, a106: u8, a107: u8,
+        a108: u8, a109: u8, a110: u8, a111: u8, a112: u8, a113: u8, a114: u8, a115: u8,
+        a116: u8, a117: u8, a118: u8, a119: u8, a120: u8, a121: u8, a122: u8, a123: u8,
+        a124: u8, a125: u8, a126: u8, a127: u8,
+        deep: u8[0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1][0..1],
+    ),
+}

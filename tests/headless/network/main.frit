@@ -1,3 +1,4 @@
+import "./deep.frit"
 import "./wide.frit"
 
 // What the headless test sends: an event each way, an unreliable one, and a request.

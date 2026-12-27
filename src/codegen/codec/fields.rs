@@ -2,12 +2,18 @@
 //! returns.
 
 use super::Body;
-use crate::model::{Field, Type};
+use crate::model::{ArrayLength, Field, Type};
 
 /// A table with more fields than this keeps the locals of each field in a block, so that
 /// the function stays under the 200 locals a Luau function can hold. A field takes up to
 /// four.
 const SCOPED_FROM: usize = 32;
+
+/// A Luau function can have 200 locals and 255 registers, and every nested array takes some of
+/// both for as long as its elements are read. A field that would bring its function past this
+/// many registers is read in one of its own. Up to five of an array's are three locals, so
+/// this keeps the locals under their limit too.
+const REGISTERS: usize = 230;
 
 impl Body<'_, '_> {
     /// Refuses a value that is not a plain table, before anything reads a field from it.
@@ -47,19 +53,33 @@ impl Body<'_, '_> {
         let mut rest = self.layout.fields(fields).min_size;
         let mut entries = Vec::new();
         let scoped = fields.len() > SCOPED_FROM;
+        let mut held = 0;
         for field in fields {
-            let local = if scoped && reads_with_temporaries(&field.ty) {
+            let apart = held + registers_to_read(&field.ty) > REGISTERS;
+            let local = if apart || (scoped && reads_with_temporaries(&field.ty)) {
                 let local = self.names.fresh(&field.name);
                 let annotation = self.refs.type_text(&field.ty);
                 self.code.line(&format!("local {local}: {annotation}"));
                 let outer = self.names.clone();
                 self.code.open("do");
-                let read = self.read(&field.ty, "read", rest);
-                self.code.line(&format!("{local} = {read}"));
+                if apart {
+                    // The buffer and the position in it are still the outer function's.
+                    let function = self.names.fresh("readField");
+                    self.code.open(&format!("local function {function}()"));
+                    let read = self.read(&field.ty, "read", rest);
+                    self.code.line(&format!("return {read}"));
+                    self.code.close("end");
+                    self.code.line(&format!("{local} = {function}()"));
+                } else {
+                    let read = self.read(&field.ty, "read", rest);
+                    self.code.line(&format!("{local} = {read}"));
+                }
                 self.code.close("end");
                 self.names = outer;
+                held += 1;
                 local
             } else {
+                held += locals_left(&field.ty);
                 self.read(&field.ty, &field.name, rest)
             };
             // A total that saturated is less than the sum of its parts.
@@ -72,21 +92,41 @@ impl Body<'_, '_> {
 
 /// Whether reading the type makes locals besides the one that holds the value.
 fn reads_with_temporaries(ty: &Type) -> bool {
+    locals_left(ty) > 1
+}
+
+/// The most locals that reading the type leaves in the block it is read in, the value among
+/// them.
+fn locals_left(ty: &Type) -> usize {
     match ty {
-        Type::Bool
-        | Type::String { .. }
-        | Type::Bytes { .. }
-        | Type::Vector2
-        | Type::Vector3
-        | Type::BrickColor
-        | Type::DateTime
-        | Type::Array { .. }
-        | Type::Optional(_) => true,
         Type::Int { .. }
         | Type::Float { .. }
         | Type::Color3
         | Type::CFrame
         | Type::Instance { .. }
-        | Type::Named(_) => false,
+        | Type::Named(_) => 1,
+        Type::Bool
+        | Type::String { .. }
+        | Type::Bytes { .. }
+        | Type::BrickColor
+        | Type::DateTime
+        | Type::Array { .. }
+        | Type::Optional(_) => 2,
+        Type::Vector2 => 3,
+        Type::Vector3 => 4,
+    }
+}
+
+/// The most registers that reading the type takes at once, rounded up.
+fn registers_to_read(ty: &Type) -> usize {
+    match ty {
+        // The array and the three of its loop, and the count when that is read.
+        Type::Array { element, length } => {
+            let count = usize::from(matches!(length, ArrayLength::Range(..)));
+            4 + count + registers_to_read(element)
+        }
+        Type::Optional(inner) => 2 + registers_to_read(inner),
+        // Up to four locals and a call with its arguments.
+        _ => 10,
     }
 }
