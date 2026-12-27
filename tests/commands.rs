@@ -470,6 +470,66 @@ fn a_namespace_is_renamed_by_letter_case() {
 }
 
 #[test]
+fn a_directory_of_modules_spelled_otherwise_is_a_collision() {
+    // The disk would put the modules in it, where they are not under the name the code has.
+    for (events_in_game, path, renamed, wanted) in [
+        (
+            65,
+            "out/server/game/Notes.luau",
+            "out/server/Game/Notes.luau",
+            "out/server/Game",
+        ),
+        (
+            64,
+            "out/shared/runtime/a/Notes.txt",
+            "out/shared/Runtime/a/Notes.txt",
+            "out/shared/Runtime",
+        ),
+        // Both directories are spelled otherwise, and the outer one says enough.
+        (
+            65,
+            "out/shared/messages/game/a",
+            "out/shared/Messages/Game/a",
+            "out/shared/Messages",
+        ),
+    ] {
+        let schema = events(events_in_game);
+        let found = &path[..wanted.len()];
+        let expected =
+            format!("error[E0705]: `{found}` differs from `{wanted}` only by letter case");
+        let fs = AnyCase(project(&schema).with(path, "Mine."));
+        for command in ["build", "build", "build --locked", "verify"] {
+            let outcome = run(&fs, command);
+            assert_eq!(outcome.code, 1, "{path}: {command}");
+            assert!(outcome.err.contains(&expected), "{path}: {}", outcome.err);
+            assert_eq!(outcome.err.matches("[E0705]").count(), 1, "{path}");
+        }
+        assert_eq!(fs.0.take_writes(), Vec::<String>::new(), "{path}");
+
+        // Under the right name it is not in the way, and on another disk it is another one.
+        let fs = AnyCase(project(&schema).with(renamed, "Mine."));
+        assert_eq!(run(&fs, "build").code, 0, "{renamed}");
+        assert_eq!(run(&fs, "verify").code, 0, "{renamed}");
+        let fs = project(&schema).with(path, "Mine.");
+        assert_eq!(run(&fs, "build").code, 0, "{path}");
+        assert_eq!(run(&fs, "verify").code, 0, "{path}");
+    }
+
+    // A namespace renamed by letter case, whose old directory has something else in it.
+    let fs = AnyCase(project(&events(65)));
+    assert_eq!(run(&fs, "build").code, 0);
+    fs.write("out/server/Game/Notes.luau", b"-- Mine.\n")
+        .unwrap();
+    let renamed = events(65).replace("namespace Game", "namespace GAME");
+    fs.write("net/main.frit", renamed.as_bytes()).unwrap();
+    let outcome = run(&fs, "build");
+    assert_eq!(outcome.code, 1);
+    assert!(outcome
+        .err
+        .contains("error[E0705]: `out/server/Game` differs from `out/server/GAME`"));
+}
+
+#[test]
 fn an_empty_directory_with_a_modules_name_is_left_over() {
     // As a compiler that only deleted files left it.
     let fs = built(MAIN);

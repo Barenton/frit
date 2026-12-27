@@ -13,6 +13,10 @@ The compiler:
   refused with `E0705`, as `Shop.lua` and a directory `Shop` already were.
   `frit build` and `frit verify` used to pass, and a `require` of the module
   could then find the other file.
+- On a disk that ignores letter case, a directory that differs from one of
+  Frit's only by case, such as `runtime/` for `Runtime/`, is refused with
+  `E0705` unless it holds nothing but Frit's modules. They used to be written
+  there, under a name that the generated code does not look for.
 
 ## v0.3.2
 

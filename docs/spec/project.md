@@ -86,8 +86,10 @@ where Rojo would give it and a module the same name. `Shop.server.luau`,
 are not. These are the names Rojo gives by default: Frit does not read Rojo's
 project files, so neither `syncRules` nor the `name` in one counts. In the
 [test build](#test-build) only a directory or a `.lua` file with a module's
-name is in the way. A directory that a build empties, or an empty one with the
-name of a module, is deleted too.
+name is in the way. Where the disk ignores letter case, as Windows and macOS
+usually do, so is a directory such as `runtime/`, which the modules of
+`Runtime/` would end up in. A directory that a build empties, or an empty one
+with the name of a module, is deleted too.
 
 ## Commands
 

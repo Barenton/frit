@@ -192,6 +192,16 @@ pub fn plan(
             .with_help("move it, or point the output somewhere else"),
         );
     }
+    for (path, directory) in existing.misspelled(fs, config, &compiled.files, &emptied) {
+        diagnostics.push(
+            Diagnostic::in_path(
+                Code::OutputCollision,
+                path,
+                format!("`{path}` differs from `{directory}` only by letter case, and this disk would put the generated modules in it"),
+            )
+            .with_help(format!("rename it to `{directory}`, or move what is in it")),
+        );
+    }
     changes.extend(
         emptied
             .into_iter()
@@ -347,15 +357,11 @@ impl Existing {
                 .or_else(|| path.strip_suffix(".lua")),
             _ => rojo::instance(path),
         };
-        let roots = config.output_roots();
-        let mut taken: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut taken: BTreeMap<&str, &str> = directories_of(config, files)
+            .into_iter()
+            .map(|directory| (directory, directory))
+            .collect();
         for file in files {
-            let directories = std::iter::successors(Some(fs::parent(&file.path)), |directory| {
-                Some(fs::parent(directory))
-            });
-            for directory in directories.take_while(|directory| !roots.contains(directory)) {
-                taken.entry(directory).or_insert(directory);
-            }
             if let Some(instance) = instance(&file.path) {
                 taken.insert(instance, &file.path);
             }
@@ -383,6 +389,50 @@ impl Existing {
             .filter_map(|(path, instance)| Some((path, *taken.get(instance?)?)))
             .collect()
     }
+
+    /// The directories that the disk would put this build's modules in, under a name that
+    /// is not theirs, each with the one it stands for. That is so where the disk ignores
+    /// letter case and something keeps the directory there.
+    fn misspelled<'a>(
+        &'a self,
+        fs: &dyn FileSystem,
+        config: &Config,
+        files: &'a [OutputFile],
+        emptied: &[String],
+    ) -> BTreeMap<&'a str, &'a str> {
+        let mut misspelled: BTreeMap<&str, &str> = BTreeMap::new();
+        // A directory comes before the ones in it, which are misspelled with it.
+        for directory in directories_of(config, files) {
+            if self.directories.contains(directory)
+                || misspelled.values().any(|outer| is_below(directory, outer))
+            {
+                continue;
+            }
+            let other = self
+                .directories
+                .iter()
+                .find(|other| other.eq_ignore_ascii_case(directory) && !emptied.contains(other));
+            // On a disk that heeds letter case the two are different directories.
+            if let (Some(other), Ok(Some(_))) = (other, fs.kind(directory)) {
+                misspelled.insert(other, directory);
+            }
+        }
+        misspelled
+    }
+}
+
+/// The directories a build's modules are in, without the output directories themselves.
+fn directories_of<'a>(config: &Config, files: &'a [OutputFile]) -> BTreeSet<&'a str> {
+    let roots = config.output_roots();
+    files
+        .iter()
+        .flat_map(|file| {
+            std::iter::successors(Some(fs::parent(&file.path)), |directory| {
+                Some(fs::parent(directory))
+            })
+            .take_while(|directory| !roots.contains(directory))
+        })
+        .collect()
 }
 
 fn is_below(path: &str, directory: &str) -> bool {
