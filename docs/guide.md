@@ -271,6 +271,10 @@ event Equip {
 }
 ```
 
+The count is also how many can arrive at once. `rate: 30/3s` allows the same
+10 a second on average as `rate: 10/s`, but takes 30 together where the other
+takes 10. Give an event that is fired in bursts a longer period.
+
 A `Fire` in every frame runs at the player's frame rate, which can be 144 or
 240 a second. Send at a fixed interval instead. Besides its own rate, such an
 event uses up what the player's other messages share.
@@ -282,6 +286,14 @@ Reliable messages over a budget wait on the client and arrive later, in order:
 by default a client sends 24 KB at once and then 32 KB a second. If you call
 `Network.Flush()` yourself, everything goes at once, and what is over a budget
 is lost.
+
+A message that waits holds up every reliable one fired after it, small events
+and requests too, and a request's timeout runs meanwhile. What waited then
+arrives together and can be over a `rate` it was fired within: ten messages a
+second that waited for two seconds are 20 at once. `rate: 10/s` drops half of
+them, although `Fire` returned `true` for each, and `rate: 30/3s` takes them
+all. To avoid the wait, send something large
+[in parts](recipes.md#send-a-lot-without-holding-up-the-rest).
 
 The default rate and what the server takes from one player in a second, in
 packets, bytes and messages, are set under `[budgets]` in `frit.toml`. The
