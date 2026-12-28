@@ -4,7 +4,12 @@ What each release changed, newest first.
 [Versions and compatibility](docs/versioning.md) says what a release may
 change.
 
-## Unreleased
+## v0.4.0
+
+The generated modules change for every schema, so run `frit build` after
+upgrading. Message IDs and fingerprints stay as they are. A project stops
+building if it has a namespace named `Counters` or `PlayerCounters`, or a file
+or directory that the compiler now refuses.
 
 Generated code:
 
